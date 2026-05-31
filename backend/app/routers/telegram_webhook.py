@@ -291,19 +291,90 @@ async def n8n_callback(payload: N8NCallbackPayload, db: Session = Depends(get_db
 # Private helpers
 # ---------------------------------------------------------------------------
 
+async def _handle_rate_callback(db: Session, callback_query: TelegramCallbackQuery) -> None:
+    cq_id = callback_query.id
+    data = callback_query.data or ""
+    student_tg = callback_query.from_
+
+    if not student_tg:
+        await telegram_service.answer_callback_query(cq_id, text="Kullanıcı bulunamadı.")
+        return
+
+    try:
+        parts = data.split(":")
+        ticket_id = int(parts[1])
+        stars = int(parts[2])
+    except (IndexError, ValueError):
+        await telegram_service.answer_callback_query(cq_id, text="Geçersiz veri.")
+        return
+
+    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
+    if not ticket:
+        await telegram_service.answer_callback_query(cq_id, text="Talep bulunamadı.")
+        return
+
+    # Idempotency check
+    if ticket.rating is not None:
+        await telegram_service.answer_callback_query(cq_id, text="Bu talebi zaten oyladınız.", show_alert=True)
+        try:
+            await telegram_service.edit_message_reply_markup(
+                chat_id=student_tg.id,
+                message_id=callback_query.message.message_id,
+                reply_markup=None
+            )
+        except Exception:
+            pass
+        return
+
+    # Save rating
+    ticket.rating = stars
+    ticket.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(ticket)
+
+    # Edit message markup to remove inline buttons
+    try:
+        await telegram_service.edit_message_reply_markup(
+            chat_id=student_tg.id,
+            message_id=callback_query.message.message_id,
+            reply_markup=None
+        )
+    except Exception as exc:
+        logger.warning("Oylama butonları kaldırılırken hata: %s", exc)
+
+    # Acknowledge
+    await telegram_service.answer_callback_query(cq_id, text=f"Aldığımız puan: {stars} ⭐️")
+
+    # Reply to student
+    await telegram_service.send_message(
+        chat_id=student_tg.id,
+        text="Puanınız için teşekkür ederiz! Dilerseniz eklemek istediğiniz yorumu mesaj olarak gönderebilirsiniz (İsteğe bağlı)."
+    )
+
+    # Broadcast updates to Admin panel
+    await manager.broadcast({"type": "TICKET_UPDATED"})
+    await manager.broadcast({"type": "STATS_CHANGED"})
+
+
 async def _handle_callback_query(db: Session, callback_query: TelegramCallbackQuery) -> None:
     """
-    Handle inline keyboard button presses from staff.
-    Supported callback_data: "close_ticket:{ticket_id}"
+    Handle inline keyboard button presses.
+    Supported callback_data:
+      - "close_ticket:{ticket_id}"
+      - "rate_ticket:{ticket_id}:{stars}"
     """
     cq_id = callback_query.id
     data = callback_query.data or ""
-    staff_user_tg = callback_query.from_
+
+    if data.startswith("rate_ticket:"):
+        await _handle_rate_callback(db=db, callback_query=callback_query)
+        return
 
     if not data.startswith("close_ticket:"):
         await telegram_service.answer_callback_query(cq_id, text="Bilinmeyen işlem.")
         return
 
+    staff_user_tg = callback_query.from_
     try:
         ticket_id = int(data.split(":", 1)[1])
     except (IndexError, ValueError):
@@ -365,6 +436,8 @@ async def _handle_callback_query(db: Session, callback_query: TelegramCallbackQu
                     "Yardımcı olabildiğimiz için memnunuz! Başka bir sorunuz olursa her zaman yazabilirsiniz."
                 ),
             )
+            # Trigger delayed evaluation rating prompt (CSAT)
+            telegram_service.trigger_delayed_rating(ticket_id, student_chat_id_snapshot)
         except Exception as exc:
             logger.warning("Öğrenciye kapanma bildirimi gönderilemedi: %s", exc)
 
@@ -394,6 +467,36 @@ async def _handle_broadcast(db: Session, admin_chat_id: int, broadcast_text: str
 
 async def _handle_student_message(db: Session, student: User, text: str) -> None:
     # ------------------------------------------------------------------
+    # Step 0: Check for recently closed ticket awaiting optional rating comment.
+    # ------------------------------------------------------------------
+    if not text.startswith("/"):
+        recently_closed_ticket = (
+            db.query(Ticket)
+            .filter(
+                Ticket.student_id == student.id,
+                Ticket.status == TicketStatus.CLOSED,
+                Ticket.rating.isnot(None),
+                Ticket.rating_comment.is_(None),
+            )
+            .order_by(Ticket.updated_at.desc())
+            .first()
+        )
+        if recently_closed_ticket:
+            from datetime import timedelta
+            # Allow comment if closed/rated within the last 5 minutes
+            if datetime.utcnow() - recently_closed_ticket.updated_at < timedelta(minutes=5):
+                recently_closed_ticket.rating_comment = text
+                recently_closed_ticket.updated_at = datetime.utcnow()
+                db.commit()
+                await telegram_service.send_message(
+                    chat_id=int(student.telegram_chat_id),
+                    text="💬 Geri bildiriminiz başarıyla kaydedildi. Teşekkür ederiz!",
+                )
+                await manager.broadcast({"type": "TICKET_UPDATED"})
+                await manager.broadcast({"type": "STATS_CHANGED"})
+                return
+
+    # ------------------------------------------------------------------
     # Step 1: Check for an active (open or in-progress) ticket first.
     # ------------------------------------------------------------------
     print(f"[SESSION] Checking active tickets for student user_id={student.id} (chat_id={student.telegram_chat_id})")
@@ -422,6 +525,19 @@ async def _handle_student_message(db: Session, student: User, text: str) -> None
         db.add(follow_up_msg)
         db.commit()
         db.refresh(follow_up_msg)
+
+        # Create AdminAlert record for new message notification
+        from app.models.admin_alert import AdminAlert
+        alert = AdminAlert(
+            ticket_id=active_ticket.id,
+            department_id=active_ticket.department_id,
+            message_snippet=f"Yeni mesaj: {text[:100]}",
+            ignored_by_staff="[]",
+            created_at=datetime.utcnow()
+        )
+        db.add(alert)
+        db.commit()
+
         await manager.broadcast({
             "type": "NEW_MESSAGE",
             "ticket_id": active_ticket.id,
@@ -432,6 +548,7 @@ async def _handle_student_message(db: Session, student: User, text: str) -> None
                 "created_at": follow_up_msg.created_at.strftime("%H:%M")
             }
         })
+        await manager.broadcast({"type": "ALERT_TRIGGERED"})
         await manager.broadcast({"type": "TICKET_UPDATED"})
 
         if not active_ticket.assigned_staff_id:
@@ -487,7 +604,21 @@ async def _handle_student_message(db: Session, student: User, text: str) -> None
     logger.info("[N8N] No active ticket for student user_id=%s — forwarding new message to n8n.", student.id)
 
     departments = db.query(Department).all()
-    available_departments = ", ".join([dept.name for dept in departments]) if departments else "IT"
+    
+    # Build rich department context for AI routing — include descriptions so the LLM can
+    # pick the correct department based on the student's message semantics, not just name matching.
+    if departments:
+        dept_context_parts = []
+        for dept in departments:
+            if dept.description:
+                dept_context_parts.append(f"- {dept.name}: {dept.description}")
+            else:
+                dept_context_parts.append(f"- {dept.name}")
+        available_departments = "\n".join(dept_context_parts)
+        available_department_names = ", ".join([d.name for d in departments])
+    else:
+        available_departments = "- IT"
+        available_department_names = "IT"
 
     msg = Message(sender_id=student.id, text=text, direction=MessageDirection.STUDENT_TO_BOT)
     db.add(msg)
@@ -499,7 +630,10 @@ async def _handle_student_message(db: Session, student: User, text: str) -> None
         "student_chat_id": student.telegram_chat_id,
         "message_id": msg.id,
         "text": text,
-        "available_departments": available_departments,
+        # Legacy flat list for n8n nodes that expect a comma-separated string
+        "available_departments": available_department_names,
+        # Rich structured context with descriptions for LLM prompt injection
+        "department_context": available_departments,
     }
 
     try:
@@ -613,6 +747,19 @@ async def _escalate_to_staff(db: Session, payload: N8NCallbackPayload) -> None:
     db.add(escalated_msg)
     db.commit()
     db.refresh(escalated_msg)
+
+    # Create AdminAlert record for new ticket escalation
+    from app.models.admin_alert import AdminAlert
+    alert = AdminAlert(
+        ticket_id=ticket.id,
+        department_id=ticket.department_id,
+        message_snippet=f"Yeni talep: {ticket.subject}",
+        ignored_by_staff="[]",
+        created_at=datetime.utcnow()
+    )
+    db.add(alert)
+    db.commit()
+
     await manager.broadcast({
         "type": "NEW_MESSAGE",
         "ticket_id": ticket.id,
@@ -623,6 +770,7 @@ async def _escalate_to_staff(db: Session, payload: N8NCallbackPayload) -> None:
             "created_at": escalated_msg.created_at.strftime("%H:%M")
         }
     })
+    await manager.broadcast({"type": "ALERT_TRIGGERED"})
     await manager.broadcast({"type": "TICKET_UPDATED"})
 
     logger.info("Talep id=%s, %s personeline yönlendirildi (tg_msg_id=%s)", ticket.id, payload.department, tg_message_id)

@@ -2,14 +2,17 @@
 routers/admin_web.py
 
 Read-only REST API endpoints for the React Admin Web Panel.
-All endpoints are protected by a simple token header (MVP).
+All endpoints are protected by JWT Bearer token authentication.
 This file is completely isolated from telegram_webhook.py.
 """
 
 from datetime import datetime, timezone
 from typing import Optional, List
+import logging
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+log = logging.getLogger(__name__)
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -20,22 +23,10 @@ from app.models.ticket import Ticket, TicketStatus
 from app.models.user import User, UserRole
 from app.models.department import Department
 from app.models.admin_alert import AdminAlert
+from app.models.admin_user import AdminUser
+from app.routers.auth import get_current_admin
 
 router = APIRouter(prefix="/api/v1/web-admin", tags=["Web Admin"])
-
-# ---------------------------------------------------------------------------
-# Simple token security dependency (replace with JWT in production)
-# ---------------------------------------------------------------------------
-
-ADMIN_TOKEN = "my-secret-admin-token"
-
-
-def verify_admin_token(x_admin_token: str = Header(...)):
-    if x_admin_token != ADMIN_TOKEN:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing admin token.",
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -47,6 +38,7 @@ class StatsResponse(BaseModel):
     total_staff: int
     open_tickets: int
     closed_tickets: int
+    avg_response_time: float = 0.0
 
 
 class TicketRow(BaseModel):
@@ -55,6 +47,9 @@ class TicketRow(BaseModel):
     status: str
     created_at: datetime
     student_display_name: Optional[str]
+    rating: Optional[int] = None
+    rating_comment: Optional[str] = None
+    closed_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
@@ -102,9 +97,20 @@ class UserResponse(BaseModel):
     departments: List[DepartmentBase] = []
     is_banned: bool
     created_at: datetime
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    job_title: Optional[str] = None
+    last_login: Optional[datetime] = None
+    avatar_url: Optional[str] = None
+    web_role: Optional[str] = None
+    admin_id: Optional[int] = None
 
     class Config:
         from_attributes = True
+
+
+class WebRoleUpdateRequest(BaseModel):
+    role: str
 
 
 class StaffCreateRequest(BaseModel):
@@ -117,6 +123,12 @@ class StaffUpdateRequest(BaseModel):
     display_name: Optional[str] = None
     departments: Optional[List[DepartmentAssignment]] = None  # None = don't change; [] = unassign all
     role: Optional[str] = None
+
+
+class UserUpdateRequest(BaseModel):
+    display_name: Optional[str] = None
+    role: Optional[str] = None
+    department_ids: Optional[List[int]] = None
 
 
 # ---------------------------------------------------------------------------
@@ -135,10 +147,55 @@ def _user_dept_list(user: User, db: Session) -> List[DepartmentBase]:
 
 
 # ---------------------------------------------------------------------------
+# Helper: resolve the bot User row that corresponds to an AdminUser (staff)
+#
+# Resolution order:
+#   1. If admin.telegram_id is set → exact match on User.telegram_chat_id
+#   2. Fallback → case-insensitive display_name match (backward compat)
+# ---------------------------------------------------------------------------
+
+def _resolve_bot_staff(admin: "AdminUser", db: Session) -> Optional[User]:
+    """Return the bot User row that maps to this web-dashboard admin, or None."""
+    if admin.telegram_id:
+        try:
+            tg_int = int(admin.telegram_id)
+            bot_user = db.query(User).filter(
+                User.telegram_chat_id == tg_int,
+                User.role == UserRole.STAFF,
+            ).first()
+            if bot_user:
+                return bot_user
+        except (ValueError, TypeError):
+            pass  # telegram_id stored is not a valid int — fall through to name match
+
+    # Fallback: name-based match
+    return db.query(User).filter(
+        User.role == UserRole.STAFF,
+        func.lower(User.display_name) == func.lower(admin.name),
+    ).first()
+
+
+def _resolve_admin_user(user: User, db: Session) -> Optional[AdminUser]:
+    if user.role != UserRole.STAFF:
+        return None
+    # 1. Match by telegram_id
+    admin = db.query(AdminUser).filter(AdminUser.telegram_id == str(user.telegram_chat_id)).first()
+    if admin:
+        return admin
+    # 2. Fallback: match by name
+    if user.display_name:
+        admin = db.query(AdminUser).filter(func.lower(AdminUser.name) == func.lower(user.display_name)).first()
+        if admin:
+            return admin
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Helper: build a UserResponse from a User ORM object
 # ---------------------------------------------------------------------------
 
 def _user_response(user: User, db: Session) -> UserResponse:
+    admin = _resolve_admin_user(user, db)
     return UserResponse(
         id=user.id,
         telegram_chat_id=user.telegram_chat_id,
@@ -147,7 +204,64 @@ def _user_response(user: User, db: Session) -> UserResponse:
         departments=_user_dept_list(user, db),
         is_banned=user.is_banned,
         created_at=user.created_at,
+        email=admin.email if admin else None,
+        phone=admin.phone if admin else None,
+        job_title=admin.job_title if admin else None,
+        last_login=admin.last_login if admin else None,
+        avatar_url=admin.avatar_url if admin else None,
+        web_role=admin.role if admin else None,
+        admin_id=admin.id if admin else None,
     )
+
+
+# ---------------------------------------------------------------------------
+# Dependency: raise 403 if the caller is not an admin
+# ---------------------------------------------------------------------------
+
+def _require_admin(
+    current_admin: AdminUser = Depends(get_current_admin),
+) -> AdminUser:
+    """FastAPI dependency — raises HTTP 403 when a staff account tries to call
+    a mutation endpoint that is reserved for admins only."""
+    if current_admin.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu işlem yalnızca yöneticiler tarafından gerçekleştirilebilir.",
+        )
+    return current_admin
+
+
+def _calculate_staff_response_time(db: Session, staff_id: int = None, dept_ids: list[int] = None) -> float:
+    query = db.query(Ticket)
+    if staff_id:
+        query = query.filter(Ticket.assigned_staff_id == staff_id)
+    if dept_ids:
+        query = query.filter(Ticket.department_id.in_(dept_ids))
+    tickets = query.all()
+    
+    total_mins = 0.0
+    count = 0
+    
+    for ticket in tickets:
+        messages = (
+            db.query(Message)
+            .filter(Message.ticket_id == ticket.id)
+            .order_by(Message.created_at.asc())
+            .all()
+        )
+        for i, student_msg in enumerate(messages):
+            if student_msg.direction != MessageDirection.ESCALATED_TO_STAFF:
+                continue
+            for next_msg in messages[i + 1:]:
+                if next_msg.direction == MessageDirection.STAFF_TO_STUDENT:
+                    if staff_id and next_msg.sender_id != staff_id:
+                        break
+                    reply_time = (next_msg.created_at - student_msg.created_at).total_seconds() / 60.0
+                    total_mins += reply_time
+                    count += 1
+                    break
+                    
+    return round(total_mins / count, 1) if count > 0 else 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -157,20 +271,61 @@ def _user_response(user: User, db: Session) -> UserResponse:
 @router.get(
     "/stats",
     response_model=StatsResponse,
-    dependencies=[Depends(verify_admin_token)],
 )
-def get_stats(db: Session = Depends(get_db)):
-    total_students = db.query(User).filter(User.role == UserRole.STUDENT).count()
-    total_staff    = db.query(User).filter(User.role == UserRole.STAFF).count()
-    open_tickets   = db.query(Ticket).filter(Ticket.status == TicketStatus.OPEN).count()
-    closed_tickets = db.query(Ticket).filter(Ticket.status == TicketStatus.CLOSED).count()
-
-    return StatsResponse(
-        total_students=total_students,
-        total_staff=total_staff,
-        open_tickets=open_tickets,
-        closed_tickets=closed_tickets,
-    )
+def get_stats(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin)
+):
+    if current_admin.role == "admin":
+        total_students = db.query(User).filter(User.role == UserRole.STUDENT).count()
+        total_staff    = db.query(User).filter(User.role == UserRole.STAFF).count()
+        open_tickets   = db.query(Ticket).filter(Ticket.status == TicketStatus.OPEN).count()
+        closed_tickets = db.query(Ticket).filter(Ticket.status == TicketStatus.CLOSED).count()
+        avg_response   = _calculate_staff_response_time(db)
+        
+        return StatsResponse(
+            total_students=total_students,
+            total_staff=total_staff,
+            open_tickets=open_tickets,
+            closed_tickets=closed_tickets,
+            avg_response_time=avg_response,
+        )
+    else:
+        # Staff role -> personalized stats
+        # Resolve the corresponding bot staff user via telegram_id (preferred) or name match
+        dept_ids = []
+        bot_staff = _resolve_bot_staff(current_admin, db)
+        if bot_staff:
+            dept_ids = [dept.id for dept in bot_staff.departments]
+        if current_admin.department_id and current_admin.department_id not in dept_ids:
+            dept_ids.append(current_admin.department_id)
+            
+        open_tickets = 0
+        closed_tickets = 0
+        avg_response = 0.0
+        
+        if dept_ids:
+            open_tickets = db.query(Ticket).filter(
+                Ticket.department_id.in_(dept_ids),
+                Ticket.status == TicketStatus.OPEN
+            ).count()
+            
+            if bot_staff:
+                closed_tickets = db.query(Ticket).filter(
+                    Ticket.department_id.in_(dept_ids),
+                    Ticket.assigned_staff_id == bot_staff.id,
+                    Ticket.status == TicketStatus.CLOSED
+                ).count()
+                
+                avg_response = _calculate_staff_response_time(db, staff_id=bot_staff.id, dept_ids=dept_ids)
+                
+        return StatsResponse(
+            total_students=0,
+            total_staff=0,
+            open_tickets=open_tickets,
+            closed_tickets=closed_tickets,
+            avg_response_time=avg_response,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -180,16 +335,58 @@ def get_stats(db: Session = Depends(get_db)):
 @router.get(
     "/tickets",
     response_model=list[TicketRow],
-    dependencies=[Depends(verify_admin_token)],
 )
-def get_tickets(db: Session = Depends(get_db)):
-    rows = (
-        db.query(Ticket)
-        .join(User, Ticket.student_id == User.id)
-        .order_by(Ticket.created_at.desc())
-        .limit(50)
-        .all()
-    )
+def get_tickets(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin)
+):
+    query = db.query(Ticket).join(User, Ticket.student_id == User.id)
+
+    if current_admin.role == "staff":
+        # --- Strict data isolation for staff ---
+        # Collect ALL department IDs this staff member is assigned to.
+        # Primary lookup: exact telegram_id match (most reliable).
+        # Fallback: case-insensitive display_name match (backward compat).
+        dept_ids: list[int] = []
+        bot_staff = _resolve_bot_staff(current_admin, db)
+        if bot_staff:
+            dept_ids = [dept.id for dept in bot_staff.departments]
+            log.debug(
+                "get_tickets: admin_id=%s (%s) matched bot_user_id=%s depts=%s",
+                current_admin.id, current_admin.name, bot_staff.id, dept_ids,
+            )
+        else:
+            log.warning(
+                "get_tickets: admin_id=%s (%s) could not be matched to a bot staff user "
+                "(telegram_id=%s). No tickets will be returned unless department_id is set.",
+                current_admin.id, current_admin.name, current_admin.telegram_id,
+            )
+
+        # Also honour the legacy single department_id stored directly on AdminUser
+        if current_admin.department_id and current_admin.department_id not in dept_ids:
+            dept_ids.append(current_admin.department_id)
+
+        if not dept_ids:
+            return []
+
+        # Return ALL tickets (any status) from the staff's assigned departments.
+        # Do NOT filter by status — staff need to see open, in_progress AND closed tickets.
+        query = query.filter(Ticket.department_id.in_(dept_ids))
+
+        rows = (
+            query
+            .order_by(Ticket.created_at.desc())
+            .limit(200)   # higher cap for multi-department staff
+            .all()
+        )
+    else:
+        # Admin: return the most recent 50 tickets across all departments
+        rows = (
+            query
+            .order_by(Ticket.created_at.desc())
+            .limit(50)
+            .all()
+        )
 
     return [
         TicketRow(
@@ -198,6 +395,9 @@ def get_tickets(db: Session = Depends(get_db)):
             status=ticket.status.value,
             created_at=ticket.created_at,
             student_display_name=ticket.student.display_name if ticket.student else None,
+            rating=ticket.rating,
+            rating_comment=ticket.rating_comment,
+            closed_at=ticket.updated_at if ticket.status == TicketStatus.CLOSED else None,
         )
         for ticket in rows
     ]
@@ -210,7 +410,7 @@ def get_tickets(db: Session = Depends(get_db)):
 @router.get(
     "/tickets/{ticket_id}/messages",
     response_model=list[MessageResponse],
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def get_ticket_messages(ticket_id: int, db: Session = Depends(get_db)):
     messages = (
@@ -238,7 +438,7 @@ def get_ticket_messages(ticket_id: int, db: Session = Depends(get_db)):
 @router.put(
     "/tickets/{ticket_id}/close",
     response_model=TicketUpdateResponse,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def close_ticket(ticket_id: int, db: Session = Depends(get_db)):
     ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
@@ -252,6 +452,25 @@ def close_ticket(ticket_id: int, db: Session = Depends(get_db)):
     ticket.status = TicketStatus.CLOSED
     ticket.updated_at = datetime.utcnow()
     db.commit()
+
+    # Notify student and trigger rating prompt (CSAT)
+    if ticket.student and ticket.student.telegram_chat_id:
+        try:
+            from app.services import telegram_service
+            import asyncio
+            asyncio.create_task(telegram_service.send_message(
+                chat_id=int(ticket.student.telegram_chat_id),
+                text=(
+                    f"✅ <b>Talebiniz Kapatıldı</b>\n\n"
+                    f"Destek talebiniz (#{ticket.id}) yönetici tarafından çözüme kavuşturularak kapatılmıştır. "
+                    "Yardımcı olabildiğimiz için memnunuz! Başka bir sorunuz olursa her zaman yazabilirsiniz."
+                ),
+            ))
+            # Trigger delayed rating
+            telegram_service.trigger_delayed_rating(ticket.id, int(ticket.student.telegram_chat_id))
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("Öğrenciye web üzerinden kapanma bildirimi gönderilemedi: %s", exc)
 
     return TicketUpdateResponse(
         id=ticket.id,
@@ -267,7 +486,7 @@ def close_ticket(ticket_id: int, db: Session = Depends(get_db)):
 @router.get(
     "/users",
     response_model=list[UserResponse],
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def get_users(role: Optional[str] = None, db: Session = Depends(get_db)):
     """
@@ -293,13 +512,108 @@ def get_users(role: Optional[str] = None, db: Session = Depends(get_db)):
 
 
 # ---------------------------------------------------------------------------
+# POST /users
+# ---------------------------------------------------------------------------
+
+class AdminUserCreateRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+    role: str
+    department_id: Optional[int] = None
+    telegram_id: Optional[str] = None  # Telegram chat_id for bot-user linkage
+
+class AdminUserResponse(BaseModel):
+    id: int
+    name: str
+    email: str
+    role: str
+    department_id: Optional[int] = None
+    telegram_id: Optional[str] = None
+    avatar_url: Optional[str] = None
+    phone: Optional[str] = None
+    job_title: Optional[str] = None
+    last_login: Optional[datetime] = None
+    notifications_enabled: bool = True
+    created_at: Optional[datetime] = None
+    departments: List[str] = []
+
+    class Config:
+        from_attributes = True
+
+@router.post(
+    "/users",
+    response_model=AdminUserResponse,
+)
+def create_admin_user(
+    request: AdminUserCreateRequest,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin)
+):
+    """
+    Create a new Admin/Staff account for the web dashboard.
+    Only users with 'admin' role can hit this endpoint.
+    """
+    if current_admin.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca yöneticiler yeni kullanıcı ekleyebilir."
+        )
+        
+    # Check if duplicate email exists
+    existing = db.query(AdminUser).filter(AdminUser.email == request.email).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Bu e-posta adresi zaten kayıtlı."
+        )
+        
+    if len(request.password) < 6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Şifre en az 6 karakter olmalıdır."
+        )
+        
+    from app.core.security import hash_password
+    
+    # role normalization
+    role = request.role.lower()
+    if role not in ["admin", "staff"]:
+        role = "staff"
+        
+    # Validate telegram_id uniqueness if provided
+    tg_id = request.telegram_id.strip() if request.telegram_id and request.telegram_id.strip() else None
+    if tg_id:
+        existing_tg = db.query(AdminUser).filter(AdminUser.telegram_id == tg_id).first()
+        if existing_tg:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Bu Telegram ID zaten başka bir hesaba kayıtlı."
+            )
+
+    new_user = AdminUser(
+        name=request.name,
+        email=request.email,
+        hashed_password=hash_password(request.password),
+        role=role,
+        department_id=request.department_id,
+        telegram_id=tg_id,
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    return new_user
+
+
+# ---------------------------------------------------------------------------
 # POST /users/staff
 # ---------------------------------------------------------------------------
 
 @router.post(
     "/users/staff",
     response_model=UserResponse,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def create_or_upgrade_staff(request: StaffCreateRequest, db: Session = Depends(get_db)):
     """
@@ -354,7 +668,7 @@ def create_or_upgrade_staff(request: StaffCreateRequest, db: Session = Depends(g
 @router.put(
     "/users/staff/{user_id}",
     response_model=UserResponse,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def update_staff(user_id: int, request: StaffUpdateRequest, db: Session = Depends(get_db)):
     """
@@ -410,13 +724,158 @@ def update_staff(user_id: int, request: StaffUpdateRequest, db: Session = Depend
 
 
 # ---------------------------------------------------------------------------
+# PATCH /users/{user_id}/role
+# ---------------------------------------------------------------------------
+
+@router.patch(
+    "/users/{user_id}/role",
+    response_model=UserResponse,
+    dependencies=[Depends(get_current_admin)],
+)
+def update_user_web_role(
+    user_id: int,
+    payload: WebRoleUpdateRequest,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """
+    Promote a staff member to an admin, or demote an admin to staff on the web panel.
+    """
+    bot_user = db.query(User).filter(User.id == user_id).first()
+    if not bot_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+    
+    admin = _resolve_admin_user(bot_user, db)
+    if not admin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This user does not have a web admin dashboard account to change their role.",
+        )
+        
+    if current_admin.id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Self-lockout prevention: You cannot change your own role.",
+        )
+        
+    requested_role = payload.role.lower()
+    if requested_role not in ["admin", "staff"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid role. Must be 'admin' or 'staff'.",
+        )
+        
+    admin.role = requested_role
+    db.commit()
+    db.refresh(bot_user)
+    return _user_response(bot_user, db)
+
+
+# ---------------------------------------------------------------------------
+# PUT /users/{user_id}
+# ---------------------------------------------------------------------------
+
+@router.put(
+    "/users/{user_id}",
+    response_model=UserResponse,
+    dependencies=[Depends(_require_admin)],
+)
+def update_user(user_id: int, request: UserUpdateRequest, db: Session = Depends(get_db)):
+    """
+    Update an existing user's display name, role, or department assignments.
+    """
+    from app.models.associations import user_department_link
+    user = db.query(User).filter(User.id == user_id).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User with id {user_id} not found.",
+        )
+
+    if request.display_name is not None:
+        user.display_name = request.display_name
+
+    if request.role is not None:
+        try:
+            user.role = UserRole(request.role.lower())
+            # If demoted to student, clear all department assignments
+            if user.role == UserRole.STUDENT:
+                db.execute(user_department_link.delete().where(user_department_link.c.user_id == user.id))
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid role. Must be one of: {', '.join([r.value for r in UserRole])}",
+            )
+
+    if request.department_ids is not None:
+        if request.department_ids:
+            found = db.query(Department).filter(Department.id.in_(request.department_ids)).count()
+            if found != len(request.department_ids):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="One or more departments not found."
+                )
+        
+        # Get old department IDs
+        old_dept_ids = {row.department_id for row in db.execute(
+            user_department_link.select().where(user_department_link.c.user_id == user.id)
+        ).fetchall()}
+        
+        new_dept_ids = set(request.department_ids)
+        
+        # Departments to remove
+        for dept_id in (old_dept_ids - new_dept_ids):
+            # Shift remaining ranks down in the removed department before deleting
+            link = db.execute(
+                user_department_link.select().where(
+                    user_department_link.c.user_id == user.id,
+                    user_department_link.c.department_id == dept_id
+                )
+            ).first()
+            if link:
+                removed_order = getattr(link, 'priority_order', 1)
+                db.execute(user_department_link.delete().where(
+                    user_department_link.c.user_id == user.id,
+                    user_department_link.c.department_id == dept_id
+                ))
+                db.execute(
+                    user_department_link.update()
+                    .where(
+                        user_department_link.c.department_id == dept_id,
+                        user_department_link.c.priority_order > removed_order
+                    )
+                    .values(priority_order=user_department_link.c.priority_order - 1)
+                )
+
+        # Departments to add
+        for dept_id in (new_dept_ids - old_dept_ids):
+            max_order = db.query(func.max(user_department_link.c.priority_order))\
+                .filter(user_department_link.c.department_id == dept_id).scalar()
+            next_order = (max_order or 0) + 1
+            db.execute(user_department_link.insert().values(
+                user_id=user.id,
+                department_id=dept_id,
+                priority_order=next_order,
+                department_priority=1
+            ))
+
+    db.commit()
+    db.refresh(user)
+    return _user_response(user, db)
+
+
+# ---------------------------------------------------------------------------
 # DELETE /users/{user_id}
 # ---------------------------------------------------------------------------
 
 @router.delete(
     "/users/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def delete_user(user_id: int, db: Session = Depends(get_db)):
     """
@@ -451,7 +910,7 @@ def delete_user(user_id: int, db: Session = Depends(get_db)):
 @router.put(
     "/users/{user_id}/toggle-ban",
     response_model=UserResponse,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def toggle_user_ban(user_id: int, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.id == user_id).first()
@@ -482,7 +941,7 @@ class DayTicketFlow(BaseModel):
 @router.get(
     "/weekly-ticket-flow",
     response_model=list[DayTicketFlow],
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def get_weekly_ticket_flow(db: Session = Depends(get_db)):
     from datetime import timedelta
@@ -536,7 +995,7 @@ class DepartmentResponse(BaseModel):
 @router.get(
     "/department-distribution",
     response_model=list[DepartmentTicketCount],
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def get_department_distribution(db: Session = Depends(get_db)):
     """
@@ -588,19 +1047,43 @@ class AlertResponse(BaseModel):
 @router.get(
     "/alerts",
     response_model=list[AlertResponse],
-    dependencies=[Depends(verify_admin_token)],
 )
-def get_alerts(db: Session = Depends(get_db)):
+def get_alerts(db: Session = Depends(get_db), current_admin: AdminUser = Depends(get_current_admin)):
     """
-    Return all AdminAlert records (Rule C output) ordered by most recent first, limit to 20.
-    Each record describes a ticket that was ignored by every staff member in its department.
+    Return filtered AdminAlert records ordered by most recent first, limit to 20.
+    - Admins see everything.
+    - Staff see ONLY "New Ticket / New Message" (ignored_by_staff is empty '[]' or '')
+      and ONLY in their assigned departments.
     """
-    alerts = (
-        db.query(AdminAlert)
-        .order_by(AdminAlert.created_at.desc())
-        .limit(20)
-        .all()
-    )
+    if current_admin.role == "admin":
+        alerts = (
+            db.query(AdminAlert)
+            .order_by(AdminAlert.created_at.desc())
+            .limit(20)
+            .all()
+        )
+    else:
+        # Resolve staff assigned departments
+        dept_ids = []
+        bot_staff = _resolve_bot_staff(current_admin, db)
+        if bot_staff:
+            dept_ids = [dept.id for dept in bot_staff.departments]
+        if current_admin.department_id and current_admin.department_id not in dept_ids:
+            dept_ids.append(current_admin.department_id)
+
+        if not dept_ids:
+            alerts = []
+        else:
+            alerts = (
+                db.query(AdminAlert)
+                .filter(
+                    AdminAlert.department_id.in_(dept_ids),
+                    (AdminAlert.ignored_by_staff == "[]") | (AdminAlert.ignored_by_staff == "")
+                )
+                .order_by(AdminAlert.created_at.desc())
+                .limit(20)
+                .all()
+            )
 
     result = []
     for alert in alerts:
@@ -625,9 +1108,12 @@ def get_alerts(db: Session = Depends(get_db)):
 @router.put(
     "/alerts/{alert_id}/read",
     response_model=AlertResponse,
-    dependencies=[Depends(verify_admin_token)],
 )
-def mark_alert_read(alert_id: int, db: Session = Depends(get_db)):
+def mark_alert_read(
+    alert_id: int, 
+    db: Session = Depends(get_db), 
+    current_admin: AdminUser = Depends(get_current_admin)
+):
     """Mark a specific alert as read."""
     alert = db.query(AdminAlert).filter(AdminAlert.id == alert_id).first()
     if not alert:
@@ -635,6 +1121,24 @@ def mark_alert_read(alert_id: int, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Alert not found."
         )
+
+    # Permissions check
+    if current_admin.role != "admin":
+        dept_ids = []
+        bot_staff = _resolve_bot_staff(current_admin, db)
+        if bot_staff:
+            dept_ids = [dept.id for dept in bot_staff.departments]
+        if current_admin.department_id and current_admin.department_id not in dept_ids:
+            dept_ids.append(current_admin.department_id)
+
+        # Staff can only read "New Ticket / New Message" in their departments
+        is_escalation = len(alert.get_ignored_staff_list()) > 0
+        if is_escalation or alert.department_id not in dept_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Not authorized to access this notification."
+            )
+
     alert.is_read = True
     db.commit()
     db.refresh(alert)
@@ -657,11 +1161,28 @@ def mark_alert_read(alert_id: int, db: Session = Depends(get_db)):
 
 @router.put(
     "/alerts/mark-all-read",
-    dependencies=[Depends(verify_admin_token)],
 )
-def mark_all_alerts_read(db: Session = Depends(get_db)):
+def mark_all_alerts_read(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin)
+):
     """Mark all unread alerts as read."""
-    db.query(AdminAlert).filter(AdminAlert.is_read == False).update({AdminAlert.is_read: True})
+    if current_admin.role == "admin":
+        db.query(AdminAlert).filter(AdminAlert.is_read == False).update({AdminAlert.is_read: True})
+    else:
+        dept_ids = []
+        bot_staff = _resolve_bot_staff(current_admin, db)
+        if bot_staff:
+            dept_ids = [dept.id for dept in bot_staff.departments]
+        if current_admin.department_id and current_admin.department_id not in dept_ids:
+            dept_ids.append(current_admin.department_id)
+
+        db.query(AdminAlert).filter(
+            AdminAlert.is_read == False,
+            AdminAlert.department_id.in_(dept_ids),
+            (AdminAlert.ignored_by_staff == "[]") | (AdminAlert.ignored_by_staff == "")
+        ).update({AdminAlert.is_read: True}, synchronize_session=False)
+
     db.commit()
     return {"message": "All alerts marked as read successfully."}
 
@@ -669,7 +1190,7 @@ def mark_all_alerts_read(db: Session = Depends(get_db)):
 @router.get(
     "/tickets/{ticket_id}",
     response_model=TicketRow,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def get_single_ticket(ticket_id: int, db: Session = Depends(get_db)):
     """Fetch metadata for a single ticket by its ID."""
@@ -685,5 +1206,8 @@ def get_single_ticket(ticket_id: int, db: Session = Depends(get_db)):
         status=ticket.status.value,
         created_at=ticket.created_at,
         student_display_name=ticket.student.display_name if ticket.student else None,
+        rating=ticket.rating,
+        rating_comment=ticket.rating_comment,
+        closed_at=ticket.updated_at if ticket.status == TicketStatus.CLOSED else None,
     )
 

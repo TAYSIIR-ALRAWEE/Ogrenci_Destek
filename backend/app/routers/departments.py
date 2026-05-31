@@ -6,7 +6,7 @@ Updated for Many-to-Many staff ↔ department relationship.
 """
 
 from typing import Optional, List, Union
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import func
@@ -17,19 +17,14 @@ from app.models.ticket import Ticket, TicketStatus
 from app.models.department import Department
 from app.models.associations import user_department_link
 from app.models.message import Message, MessageDirection
+from app.models.admin_user import AdminUser
+from app.routers.auth import get_current_admin
+# Import admin-only guard (defined in admin_web to avoid circular imports at module level;
+# imported lazily where needed inside handlers)
+from app.routers.admin_web import _require_admin
 
 
 router = APIRouter(prefix="/api/v1/web-admin", tags=["Departments"])
-
-# Admin token verification (same as admin_web.py)
-ADMIN_TOKEN = "my-secret-admin-token"
-
-def verify_admin_token(x_admin_token: str = Header(...)):
-    if x_admin_token != ADMIN_TOKEN:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing admin token.",
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -116,12 +111,86 @@ class DepartmentResponse(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _get_staff_for_dept(db: Session, dept: Department) -> List[StaffResponse]:
-    """Return StaffResponse objects for all STAFF users in this department, sorted by priority."""
+def _assign_staff_to_dept(db: Session, staff_id: int, dept_id: int):
     from app.models.associations import user_department_link
     
-    links = db.query(user_department_link).filter(user_department_link.c.department_id == dept.id).all()
-    priority_map = {link.user_id: getattr(link, 'department_priority', 1) for link in links}
+    # Check if already linked
+    existing = db.execute(
+        user_department_link.select().where(
+            user_department_link.c.user_id == staff_id,
+            user_department_link.c.department_id == dept_id
+        )
+    ).first()
+    
+    if not existing:
+        max_order = db.query(func.max(user_department_link.c.priority_order))\
+            .filter(user_department_link.c.department_id == dept_id).scalar()
+        next_order = (max_order or 0) + 1
+        
+        db.execute(
+            user_department_link.insert().values(
+                user_id=staff_id,
+                department_id=dept_id,
+                priority_order=next_order,
+                department_priority=1
+            )
+        )
+        db.commit()
+
+def _unassign_staff_from_dept(db: Session, staff_id: int, dept_id: int):
+    from app.models.associations import user_department_link
+    
+    link = db.execute(
+        user_department_link.select().where(
+            user_department_link.c.user_id == staff_id,
+            user_department_link.c.department_id == dept_id
+        )
+    ).first()
+    
+    if link:
+        removed_order = getattr(link, 'priority_order', 1)
+        # Delete link
+        db.execute(
+            user_department_link.delete().where(
+                user_department_link.c.user_id == staff_id,
+                user_department_link.c.department_id == dept_id
+            )
+        )
+        # Shift remaining ranks down to close the gap
+        db.execute(
+            user_department_link.update()
+            .where(
+                user_department_link.c.department_id == dept_id,
+                user_department_link.c.priority_order > removed_order
+            )
+            .values(priority_order=user_department_link.c.priority_order - 1)
+        )
+        db.commit()
+
+def _get_staff_for_dept(db: Session, dept: Department) -> List[StaffResponse]:
+    """Return StaffResponse objects for all STAFF users in this department, sorted by priority_order."""
+    from app.models.associations import user_department_link
+    
+    links = db.query(user_department_link).filter(user_department_link.c.department_id == dept.id).order_by(user_department_link.c.priority_order).all()
+    
+    # Ensure priority_order is gap-free and starts at 1
+    priority_map = {}
+    needs_update = False
+    for idx, link in enumerate(links, start=1):
+        priority_map[link.user_id] = idx
+        if getattr(link, 'priority_order', 1) != idx:
+            needs_update = True
+            db.execute(
+                user_department_link.update()
+                .where(
+                    user_department_link.c.user_id == link.user_id,
+                    user_department_link.c.department_id == dept.id
+                )
+                .values(priority_order=idx)
+            )
+    
+    if needs_update:
+        db.commit()
 
     staff_list = [
         StaffResponse(
@@ -317,13 +386,44 @@ def _build_dept_response(db: Session, dept: Department) -> DepartmentResponse:
 @router.get(
     "/departments",
     response_model=List[DepartmentResponse],
-    dependencies=[Depends(verify_admin_token)],
 )
-def get_all_departments(db: Session = Depends(get_db)):
-    """Fetch all departments with nested staff list and ticket counts."""
+def get_all_departments(
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """Fetch departments with nested staff list and ticket counts.
+    
+    - Admins: see ALL departments.
+    - Staff: see ONLY departments they are assigned to.
+    """
+    if current_admin.role == "admin":
+        departments = (
+            db.query(Department)
+            .options(selectinload(Department.staff_members))
+            .order_by(Department.created_at.desc())
+            .all()
+        )
+        return [_build_dept_response(db, dept) for dept in departments]
+
+    # --- Staff role: strict data isolation ---
+    # Lazy import to avoid circular dependency
+    from app.routers.admin_web import _resolve_bot_staff
+
+    bot_staff = _resolve_bot_staff(current_admin, db)
+    dept_ids: list[int] = []
+    if bot_staff:
+        dept_ids = [dept.id for dept in bot_staff.departments]
+    # Also include legacy department_id from AdminUser if present
+    if current_admin.department_id and current_admin.department_id not in dept_ids:
+        dept_ids.append(current_admin.department_id)
+
+    if not dept_ids:
+        return []
+
     departments = (
         db.query(Department)
         .options(selectinload(Department.staff_members))
+        .filter(Department.id.in_(dept_ids))
         .order_by(Department.created_at.desc())
         .all()
     )
@@ -338,7 +438,7 @@ def get_all_departments(db: Session = Depends(get_db)):
     "/departments",
     response_model=DepartmentResponse,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def create_department(request: DepartmentCreate, db: Session = Depends(get_db)):
     existing = db.query(Department).filter(Department.name.ilike(request.name)).first()
@@ -377,7 +477,7 @@ def create_department(request: DepartmentCreate, db: Session = Depends(get_db)):
 @router.put(
     "/departments/{department_id}",
     response_model=DepartmentResponse,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def update_department(
     department_id: int,
@@ -420,14 +520,11 @@ def update_department(
             if staff.role != UserRole.STAFF:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                                     detail=f"User {staff.id} is not a staff member.")
-            # Add this dept to staff's departments (M2M — append, don't replace)
-            if dept not in staff.departments:
-                staff.departments.append(dept)
+            _assign_staff_to_dept(db, staff.id, dept.id)
         else:
             # staff_id <= 0: unassign ALL staff from this department
             for s in list(dept.staff_members):
-                if dept in s.departments:
-                    s.departments.remove(dept)
+                _unassign_staff_from_dept(db, s.id, dept.id)
 
     db.commit()
 
@@ -447,7 +544,7 @@ def update_department(
 @router.put(
     "/departments/{department_id}/assign-staff",
     response_model=DepartmentResponse,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def assign_staff(
     department_id: int,
@@ -466,8 +563,7 @@ def assign_staff(
     if request.staff_id is None:
         # Unassign everyone from this department
         for s in list(dept.staff_members):
-            s.departments.remove(dept)
-        db.commit()
+            _unassign_staff_from_dept(db, s.id, dept.id)
     else:
         staff = db.query(User).filter(User.id == request.staff_id).first()
         if not staff:
@@ -476,9 +572,7 @@ def assign_staff(
         if staff.role != UserRole.STAFF:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                                 detail=f"User {staff.id} is not a staff member.")
-        if dept not in staff.departments:
-            staff.departments.append(dept)
-        db.commit()
+        _assign_staff_to_dept(db, staff.id, dept.id)
 
     dept = (
         db.query(Department)
@@ -496,7 +590,7 @@ def assign_staff(
 @router.delete(
     "/departments/{department_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(_require_admin)],
 )
 def delete_department(department_id: int, db: Session = Depends(get_db)):
     """
@@ -522,3 +616,83 @@ def delete_department(department_id: int, db: Session = Depends(get_db)):
     db.delete(dept)
     db.commit()
     return None
+
+
+# ---------------------------------------------------------------------------
+# PUT /departments/{dept_id}/staff/{user_id}/reorder
+# ---------------------------------------------------------------------------
+
+@router.put(
+    "/departments/{dept_id}/staff/{user_id}/reorder",
+    response_model=DepartmentResponse,
+    dependencies=[Depends(_require_admin)],
+)
+def reorder_staff(
+    dept_id: int,
+    user_id: int,
+    direction: str,
+    db: Session = Depends(get_db),
+):
+    """
+    Swap priority_order with the adjacent staff member inside this department.
+    direction can be 'up' or 'down'.
+    """
+    from app.models.associations import user_department_link
+    
+    dept = db.query(Department).filter(Department.id == dept_id).first()
+    if not dept:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Department not found")
+        
+    # Get all current links ordered by priority_order
+    links = db.query(user_department_link).filter(user_department_link.c.department_id == dept_id).order_by(user_department_link.c.priority_order).all()
+    
+    # Find current user link index
+    target_idx = -1
+    for idx, l in enumerate(links):
+        if l.user_id == user_id:
+            target_idx = idx
+            break
+            
+    if target_idx == -1:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Staff member not assigned to this department")
+        
+    # Determine the swap partner index
+    swap_idx = -1
+    if direction == "up" and target_idx > 0:
+        swap_idx = target_idx - 1
+    elif direction == "down" and target_idx < len(links) - 1:
+        swap_idx = target_idx + 1
+        
+    if swap_idx != -1:
+        # Securely swap the priority_orders
+        link_target = links[target_idx]
+        link_swap = links[swap_idx]
+        
+        # Temp update using specific ID matching to swap successfully
+        db.execute(
+            user_department_link.update()
+            .where(
+                user_department_link.c.user_id == link_target.user_id,
+                user_department_link.c.department_id == dept_id
+            )
+            .values(priority_order=link_swap.priority_order)
+        )
+        
+        db.execute(
+            user_department_link.update()
+            .where(
+                user_department_link.c.user_id == link_swap.user_id,
+                user_department_link.c.department_id == dept_id
+            )
+            .values(priority_order=link_target.priority_order)
+        )
+        db.commit()
+        
+    # Return refreshed department response
+    dept = (
+        db.query(Department)
+        .options(selectinload(Department.staff_members))
+        .filter(Department.id == dept_id)
+        .first()
+    )
+    return _build_dept_response(db, dept)

@@ -217,6 +217,8 @@ async def process_escalations() -> None:
                                 int(ticket.student.telegram_chat_id),
                                 rule_a_close_msg,
                             )
+                            # Trigger delayed CSAT rating prompt
+                            telegram_service.trigger_delayed_rating(ticket.id, int(ticket.student.telegram_chat_id))
                         except Exception as e:
                             logger.warning("Rule A student notify failed for ticket #%s: %s", ticket.id, e)
                     continue   # No further rules for this ticket
@@ -379,6 +381,8 @@ async def process_escalations() -> None:
                                         int(ticket.student.telegram_chat_id),
                                         rule_c_close_msg,
                                     )
+                                    # Trigger delayed CSAT rating prompt
+                                    telegram_service.trigger_delayed_rating(ticket.id, int(ticket.student.telegram_chat_id))
                                 except Exception as e:
                                     logger.warning("Rule C student notify failed for ticket #%s: %s", ticket.id, e)
             except Exception as e:

@@ -7,25 +7,15 @@ AdminPanel'den dinamik olarak güncellenebilir.
 """
 
 from typing import Dict
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.setting import SystemSetting
+from app.routers.auth import get_current_admin
 
 
 router = APIRouter(prefix="/api/v1/web-admin", tags=["Settings"])
-
-ADMIN_TOKEN = "my-secret-admin-token"
-
-
-def verify_admin_token(x_admin_token: str = Header(...)):
-    if x_admin_token != ADMIN_TOKEN:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or missing admin token.",
-        )
-
 
 # ---------------------------------------------------------------------------
 # GET /settings
@@ -34,7 +24,7 @@ def verify_admin_token(x_admin_token: str = Header(...)):
 @router.get(
     "/settings",
     response_model=Dict[str, str],
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def get_settings(db: Session = Depends(get_db)) -> Dict[str, str]:
     """Tüm sistem ayarlarını düz bir {anahtar: değer} nesnesi olarak döndürür."""
@@ -49,7 +39,7 @@ def get_settings(db: Session = Depends(get_db)) -> Dict[str, str]:
 @router.put(
     "/settings",
     response_model=Dict[str, str],
-    dependencies=[Depends(verify_admin_token)],
+    dependencies=[Depends(get_current_admin)],
 )
 def update_settings(
     payload: Dict[str, str],

@@ -34,4 +34,11 @@ user_department_link = Table(
         server_default="1",
         nullable=False,
     ),
+    Column(
+        "priority_order",
+        Integer,
+        default=1,
+        server_default="1",
+        nullable=False,
+    ),
 )

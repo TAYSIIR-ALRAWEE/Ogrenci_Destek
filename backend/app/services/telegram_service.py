@@ -129,3 +129,83 @@ async def answer_callback_query(
             response.raise_for_status()
     except Exception as exc:
         logger.warning("answerCallbackQuery başarısız (id=%s): %s", callback_query_id, exc)
+
+
+async def edit_message_reply_markup(
+    chat_id: int,
+    message_id: int,
+    reply_markup: Optional[dict] = None,
+) -> dict:
+    """
+    Edits the reply markup (inline keyboard) of a message.
+    Pass reply_markup=None or {"inline_keyboard": []} to remove buttons.
+    """
+    payload = {
+        "chat_id": chat_id,
+        "message_id": message_id,
+    }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+    else:
+        payload["reply_markup"] = {"inline_keyboard": []}
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        try:
+            response = await client.post(
+                f"{TELEGRAM_API_BASE}/editMessageReplyMarkup",
+                json=payload,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as exc:
+            logger.warning("editMessageReplyMarkup failed for chat_id=%s message_id=%s: %s", chat_id, message_id, exc)
+            raise exc
+
+
+async def send_delayed_rating_prompt(ticket_id: int, student_chat_id: int) -> None:
+    """
+    Waits 10 seconds, then queries the ticket to verify if it is still closed
+    and hasn't been rated yet. If so, sends the rating prompt with inline buttons.
+    """
+    import asyncio
+    await asyncio.sleep(10)
+
+    from app.core.database import SessionLocal
+    from app.models.ticket import Ticket, TicketStatus
+
+    db = SessionLocal()
+    try:
+        ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
+        if not ticket or ticket.status != TicketStatus.CLOSED or ticket.rating is not None:
+            return
+
+        rating_keyboard = {
+            "inline_keyboard": [[
+                {"text": "⭐️", "callback_data": f"rate_ticket:{ticket_id}:1"},
+                {"text": "⭐️⭐️", "callback_data": f"rate_ticket:{ticket_id}:2"},
+                {"text": "⭐️⭐️⭐️", "callback_data": f"rate_ticket:{ticket_id}:3"},
+                {"text": "⭐️⭐️⭐️⭐️", "callback_data": f"rate_ticket:{ticket_id}:4"},
+                {"text": "⭐️⭐️⭐️⭐️⭐️", "callback_data": f"rate_ticket:{ticket_id}:5"},
+            ]]
+        }
+
+        await send_message(
+            chat_id=student_chat_id,
+            text=(
+                "🌟 <b>Hizmet Değerlendirmesi</b>\n\n"
+                "Destek talebiniz sonlandırıldı. Hizmet kalitemizi artırmak adına deneyiminizi oylar mısınız?"
+            ),
+            reply_markup=rating_keyboard
+        )
+    except Exception as exc:
+        logger.error("Error sending delayed rating prompt for ticket #%s: %s", ticket_id, exc)
+    finally:
+        db.close()
+
+
+def trigger_delayed_rating(ticket_id: int, student_chat_id: int) -> None:
+    """
+    Triggers send_delayed_rating_prompt asynchronously without blocking.
+    """
+    import asyncio
+    asyncio.create_task(send_delayed_rating_prompt(ticket_id, student_chat_id))

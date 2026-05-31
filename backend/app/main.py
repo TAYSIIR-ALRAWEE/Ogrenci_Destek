@@ -1,14 +1,19 @@
 from fastapi import FastAPI
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from app.core.database import Base, engine, SessionLocal
 # Import all models to ensure they're registered with SQLAlchemy
 from app.models import user, ticket, message, department, admin_alert
 from app.models.setting import SystemSetting
+from app.models.admin_user import AdminUser  # registers admin_users table
 from app.routers import telegram_webhook, admin_web, departments, settings
+from app.routers.auth import router as auth_router
+from app.routers.profile import router as profile_router
 from app.services.websocket_manager import manager
 import asyncio
 from app.services.escalation_worker import escalation_loop
+import pathlib
 
 Base.metadata.create_all(bind=engine)
 
@@ -56,6 +61,27 @@ def _seed_default_settings():
         db.close()
 
 
+def _seed_default_admin():
+    """
+    Seeds a default admin account if no admin users exist.
+    """
+    from app.core.security import hash_password
+    db = SessionLocal()
+    try:
+        exists = db.query(AdminUser).first()
+        if not exists:
+            admin = AdminUser(
+                name="Süper Yönetici",
+                email="admin@helpdesk.com",
+                hashed_password=hash_password("admin123"),
+                role="admin"
+            )
+            db.add(admin)
+            db.commit()
+    finally:
+        db.close()
+
+
 app = FastAPI(
     title="University Helpdesk",
     description="Telegram-based helpdesk backend with anonymous staff relay.",
@@ -70,10 +96,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
 app.include_router(telegram_webhook.router)
 app.include_router(admin_web.router)
 app.include_router(departments.router)
 app.include_router(settings.router)
+app.include_router(profile_router)
+
+# Serve uploaded avatars and any other static assets
+_STATIC_DIR = pathlib.Path(__file__).parent.parent / "static"
+_STATIC_DIR.mkdir(parents=True, exist_ok=True)
+(pathlib.Path(_STATIC_DIR) / "avatars").mkdir(exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 escalation_task = None
 
@@ -81,6 +115,7 @@ escalation_task = None
 async def startup_event():
     global escalation_task
     _seed_default_settings()
+    _seed_default_admin()
     escalation_task = asyncio.create_task(escalation_loop())
 
 @app.on_event("shutdown")

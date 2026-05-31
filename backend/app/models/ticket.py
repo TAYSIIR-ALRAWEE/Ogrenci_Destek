@@ -11,7 +11,7 @@ current department assignments, which may change after the fact.
 
 from enum import Enum
 from datetime import datetime
-from sqlalchemy import Column, BigInteger, Integer, String, DateTime, ForeignKey, Enum as SAEnum
+from sqlalchemy import Column, BigInteger, Integer, String, Text, DateTime, ForeignKey, Enum as SAEnum
 from sqlalchemy.orm import relationship
 from app.core.database import Base
 
@@ -53,6 +53,10 @@ class Ticket(Base):
     # Updated every time a staff member sends a reply to the student.
     # NULL means no staff has ever replied.  Used by Rule A (24-hour idle auto-close).
     last_staff_reply_at = Column(DateTime, nullable=True)
+
+    # CSAT Feedback evaluation
+    rating = Column(Integer, nullable=True)
+    rating_comment = Column(Text, nullable=True)
 
     # Relationships
     student = relationship("User", back_populates="tickets",

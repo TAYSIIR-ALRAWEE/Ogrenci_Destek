@@ -76,6 +76,15 @@ const Icon = {
   trash: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" /></svg>,
 };
 
+// Ensure naive UTC datetime strings (no 'Z'/offset suffix) returned by the backend
+// are parsed as UTC so the browser converts them to local time automatically.
+function toUtcDate(iso) {
+  if (!iso) return null;
+  const normalized = /[Zz]|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : iso + "Z";
+  const d = new Date(normalized);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 // Ortalama Yanıt Süresi Biçimlendirme Yardımcısı
 function formatAvgResponseTime(val) {
   if (val === null || val === undefined || val === "" || val === "—") return "—";
@@ -215,7 +224,7 @@ function StatusChip({ status }) {
 }
 
 // Departman Kartı Bileşeni
-function DepartmentCard({ dept, onSelect, onEdit, onDelete }) {
+function DepartmentCard({ dept, onSelect, onEdit, onDelete, isAdmin = true }) {
   if (!dept) return null;
 
   const [showMenu, setShowMenu] = useState(false);
@@ -248,111 +257,113 @@ function DepartmentCard({ dept, onSelect, onEdit, onDelete }) {
         e.currentTarget.style.transform = "translateY(0)";
       }}
     >
-      {/* İşlem Menüsü Düğmesi */}
-      <div style={{ position: "absolute", top: 12, right: 12 }}>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            setShowMenu(!showMenu);
-          }}
-          style={{
-            background: "transparent",
-            border: "none",
-            cursor: "pointer",
-            color: C.textMid,
-            padding: "4px 8px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 6,
-            transition: "all 0.15s",
-          }}
-          onMouseEnter={e => {
-            e.currentTarget.style.background = C.bg;
-            e.currentTarget.style.color = C.text;
-          }}
-          onMouseLeave={e => {
-            e.currentTarget.style.background = "transparent";
-            e.currentTarget.style.color = C.textMid;
-          }}
-        >
-          {Icon.dots}
-        </button>
-
-        {/* Açılır Menü */}
-        {showMenu && (
-          <div
-            onClick={(e) => e.stopPropagation()}
+      {/* İşlem Menüsü Düğmesi - sadece admin için göster */}
+      {isAdmin && (
+        <div style={{ position: "absolute", top: 12, right: 12 }}>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowMenu(!showMenu);
+            }}
             style={{
-              position: "absolute",
-              top: 32,
-              right: 0,
-              background: C.surface,
-              border: `1px solid ${C.border}`,
-              borderRadius: 8,
-              boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
-              zIndex: 1000,
-              minWidth: 140,
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              color: C.textMid,
+              padding: "4px 8px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 6,
+              transition: "all 0.15s",
+            }}
+            onMouseEnter={e => {
+              e.currentTarget.style.background = C.bg;
+              e.currentTarget.style.color = C.text;
+            }}
+            onMouseLeave={e => {
+              e.currentTarget.style.background = "transparent";
+              e.currentTarget.style.color = C.textMid;
             }}
           >
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onEdit(dept);
-                setShowMenu(false);
-              }}
+            {Icon.dots}
+          </button>
+
+          {/* Açılır Menü */}
+          {showMenu && (
+            <div
+              onClick={(e) => e.stopPropagation()}
               style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                width: "100%",
-                padding: "10px 14px",
-                background: "transparent",
-                border: "none",
-                cursor: "pointer",
-                color: C.text,
-                fontSize: 12,
-                fontWeight: 500,
-                textAlign: "left",
-                transition: "background 0.1s",
+                position: "absolute",
+                top: 32,
+                right: 0,
+                background: C.surface,
+                border: `1px solid ${C.border}`,
+                borderRadius: 8,
+                boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
+                zIndex: 1000,
+                minWidth: 140,
               }}
-              onMouseEnter={e => e.currentTarget.style.background = C.bg}
-              onMouseLeave={e => e.currentTarget.style.background = "transparent"}
             >
-              {Icon.edit}
-              Düzenle
-            </button>
-            <div style={{ height: 1, background: C.border }} />
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(dept);
-                setShowMenu(false);
-              }}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                width: "100%",
-                padding: "10px 14px",
-                background: "transparent",
-                border: "none",
-                cursor: "pointer",
-                color: "#DC2626",
-                fontSize: 12,
-                fontWeight: 500,
-                textAlign: "left",
-                transition: "background 0.1s",
-              }}
-              onMouseEnter={e => e.currentTarget.style.background = "#FEE2E2"}
-              onMouseLeave={e => e.currentTarget.style.background = "transparent"}
-            >
-              {Icon.trash}
-              Sil
-            </button>
-          </div>
-        )}
-      </div>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(dept);
+                  setShowMenu(false);
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  width: "100%",
+                  padding: "10px 14px",
+                  background: "transparent",
+                  border: "none",
+                  cursor: "pointer",
+                  color: C.text,
+                  fontSize: 12,
+                  fontWeight: 500,
+                  textAlign: "left",
+                  transition: "background 0.1s",
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = C.bg}
+                onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+              >
+                {Icon.edit}
+                Düzenle
+              </button>
+              <div style={{ height: 1, background: C.border }} />
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(dept);
+                  setShowMenu(false);
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  width: "100%",
+                  padding: "10px 14px",
+                  background: "transparent",
+                  border: "none",
+                  cursor: "pointer",
+                  color: "#DC2626",
+                  fontSize: 12,
+                  fontWeight: 500,
+                  textAlign: "left",
+                  transition: "background 0.1s",
+                }}
+                onMouseEnter={e => e.currentTarget.style.background = "#FEE2E2"}
+                onMouseLeave={e => e.currentTarget.style.background = "transparent"}
+              >
+                {Icon.trash}
+                Sil
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={{ display: "flex", alignItems: "center", gap: 12, paddingRight: 20 }}>
         <div
@@ -409,7 +420,7 @@ function DepartmentCard({ dept, onSelect, onEdit, onDelete }) {
 // Yeni Departman için Modal
 function NewDepartmentModal({ isOpen, onClose, onSave, isLoading = false }) {
   const [name, setName] = useState("");
-  const [escalationTimeout, setEscalationTimeout] = useState(20);
+  const [description, setDescription] = useState("");
   const [error, setError] = useState("");
 
   const handleSave = () => {
@@ -422,12 +433,12 @@ function NewDepartmentModal({ isOpen, onClose, onSave, isLoading = false }) {
       setError("Departman adı en az 2 karakter olmalıdır");
       return;
     }
-    onSave({ name: name.trim(), escalation_timeout: parseInt(escalationTimeout, 10) || 20 });
+    onSave({ name: name.trim(), description: description.trim() || null, escalation_timeout: 20 });
   };
 
   const handleClose = () => {
     setName("");
-    setEscalationTimeout(20);
+    setDescription("");
     setError("");
     onClose();
   };
@@ -463,7 +474,7 @@ function NewDepartmentModal({ isOpen, onClose, onSave, isLoading = false }) {
       >
         <h2 style={{ fontSize: 18, fontWeight: 700, color: C.text, marginBottom: 24 }}>Yeni Departman</h2>
 
-        <label style={{ display: "block", marginBottom: 20 }}>
+        <label style={{ display: "block", marginBottom: 16 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 8 }}>Departman Adı</div>
           <input
             type="text"
@@ -495,14 +506,19 @@ function NewDepartmentModal({ isOpen, onClose, onSave, isLoading = false }) {
         </label>
 
         <label style={{ display: "block", marginBottom: 20 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 8 }}>Yönlendirme Süresi (Dakika)</div>
-          <input
-            type="number"
-            min="1"
-            max="1440"
-            value={escalationTimeout}
-            onChange={(e) => setEscalationTimeout(e.target.value)}
+          <div style={{ fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 4 }}>
+            Departman Açıklaması
+            <span style={{ fontSize: 11, fontWeight: 500, color: C.textLight, marginLeft: 6, background: C.accentLight, color: C.accent, padding: "2px 6px", borderRadius: 4 }}>
+              🤖 Yapay Zeka Yönlendirmesi
+            </span>
+          </div>
+          <div style={{ fontSize: 11, color: C.textLight, marginBottom: 6 }}>Bu açıklama, yapay zekanın öğrenci taleplerini doğru departmana yönlendirmesi için kullanılır.</div>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             disabled={isLoading}
+            placeholder="Örn: Öğrenci şifre sıfırlama ve e-posta sorunları ile ilgilenir..."
+            rows={3}
             style={{
               width: "100%",
               padding: "10px 12px",
@@ -512,8 +528,13 @@ function NewDepartmentModal({ isOpen, onClose, onSave, isLoading = false }) {
               fontFamily: "inherit",
               boxSizing: "border-box",
               outline: "none",
+              resize: "vertical",
               transition: "border-color 0.15s",
               opacity: isLoading ? 0.6 : 1,
+              cursor: isLoading ? "not-allowed" : "text",
+              lineHeight: 1.5,
+              color: C.text,
+              background: C.surface,
             }}
             onFocus={(e) => (e.currentTarget.style.borderColor = C.accent)}
             onBlur={(e) => (e.currentTarget.style.borderColor = C.border)}
@@ -584,6 +605,7 @@ function NewDepartmentModal({ isOpen, onClose, onSave, isLoading = false }) {
 // Departmanı Düzenleme için Modal
 function EditDepartmentModal({ isOpen, onClose, onSave, department, isLoading = false }) {
   const [name, setName] = useState(department?.name || "");
+  const [description, setDescription] = useState(department?.description || "");
   const [escalationTimeout, setEscalationTimeout] = useState(department?.escalation_timeout || 20);
   const [error, setError] = useState("");
 
@@ -591,6 +613,7 @@ function EditDepartmentModal({ isOpen, onClose, onSave, department, isLoading = 
   useEffect(() => {
     if (department) {
       setName(department.name);
+      setDescription(department.description || "");
       setEscalationTimeout(department.escalation_timeout || 20);
       setError("");
     }
@@ -606,11 +629,12 @@ function EditDepartmentModal({ isOpen, onClose, onSave, department, isLoading = 
       setError("Departman adı en az 2 karakter olmalıdır");
       return;
     }
-    onSave({ name: name.trim(), escalation_timeout: parseInt(escalationTimeout, 10) || 20 });
+    onSave({ name: name.trim(), description: description.trim() || null, escalation_timeout: parseInt(escalationTimeout, 10) || 20 });
   };
 
   const handleClose = () => {
     setName("");
+    setDescription("");
     setEscalationTimeout(20);
     setError("");
     onClose();
@@ -647,7 +671,7 @@ function EditDepartmentModal({ isOpen, onClose, onSave, department, isLoading = 
       >
         <h2 style={{ fontSize: 18, fontWeight: 700, color: C.text, marginBottom: 24 }}>Departmanı Düzenle</h2>
 
-        <label style={{ display: "block", marginBottom: 20 }}>
+        <label style={{ display: "block", marginBottom: 16 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 8 }}>Departman Adı</div>
           <input
             type="text"
@@ -673,6 +697,42 @@ function EditDepartmentModal({ isOpen, onClose, onSave, department, isLoading = 
             }}
             onFocus={(e) => !error && (e.currentTarget.style.borderColor = C.accent)}
             onBlur={(e) => (e.currentTarget.style.borderColor = error ? "#DC2626" : C.border)}
+          />
+        </label>
+
+        <label style={{ display: "block", marginBottom: 20 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 4 }}>
+            Departman Açıklaması
+            <span style={{ fontSize: 11, fontWeight: 500, marginLeft: 6, background: C.accentLight, color: C.accent, padding: "2px 6px", borderRadius: 4 }}>
+              🤖 Yapay Zeka Yönlendirmesi
+            </span>
+          </div>
+          <div style={{ fontSize: 11, color: C.textLight, marginBottom: 6 }}>Bu açıklama, yapay zekanın öğrenci taleplerini doğru departmana yönlendirmesi için kullanılır.</div>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            disabled={isLoading}
+            placeholder="Örn: Öğrenci şifre sıfırlama ve e-posta sorunları ile ilgilenir..."
+            rows={3}
+            style={{
+              width: "100%",
+              padding: "10px 12px",
+              border: `1px solid ${C.border}`,
+              borderRadius: 8,
+              fontSize: 13,
+              fontFamily: "inherit",
+              boxSizing: "border-box",
+              outline: "none",
+              resize: "vertical",
+              transition: "border-color 0.15s",
+              opacity: isLoading ? 0.6 : 1,
+              cursor: isLoading ? "not-allowed" : "text",
+              lineHeight: 1.5,
+              color: C.text,
+              background: C.surface,
+            }}
+            onFocus={(e) => (e.currentTarget.style.borderColor = C.accent)}
+            onBlur={(e) => (e.currentTarget.style.borderColor = C.border)}
           />
         </label>
 
@@ -764,7 +824,7 @@ function EditDepartmentModal({ isOpen, onClose, onSave, department, isLoading = 
 }
 
 // Genel Bakış Görünümü
-function OverviewView({ onSelectDepartment, departments = [], onNewDepartment, onEditDepartment, onDeleteDepartment, isLoadingNewDept = false }) {
+function OverviewView({ onSelectDepartment, departments = [], onNewDepartment, onEditDepartment, onDeleteDepartment, isLoadingNewDept = false, isAdmin = true }) {
   const [showModal, setShowModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingDept, setEditingDept] = useState(null);
@@ -794,30 +854,33 @@ function OverviewView({ onSelectDepartment, departments = [], onNewDepartment, o
           <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, letterSpacing: "-0.02em" }}>Departmanlar</h1>
           <p style={{ fontSize: 13, color: C.textMid, marginTop: 3 }}>Departmanları yönetin ve açık talepleri takip edin</p>
         </div>
-        <button
-          onClick={() => setShowModal(true)}
-          disabled={isLoadingNewDept}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "10px 18px",
-            background: C.accent,
-            border: "none",
-            borderRadius: 8,
-            cursor: isLoadingNewDept ? "not-allowed" : "pointer",
-            color: "#fff",
-            fontSize: 13,
-            fontWeight: 600,
-            transition: "all 0.15s",
-            opacity: isLoadingNewDept ? 0.6 : 1,
-          }}
-          onMouseEnter={(e) => !isLoadingNewDept && (e.currentTarget.style.background = C.accentMid)}
-          onMouseLeave={(e) => !isLoadingNewDept && (e.currentTarget.style.background = C.accent)}
-        >
-          {Icon.plus}
-          Yeni Departman
-        </button>
+        {/* + Yeni Departman — sadece admin için göster */}
+        {isAdmin && (
+          <button
+            onClick={() => setShowModal(true)}
+            disabled={isLoadingNewDept}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "10px 18px",
+              background: C.accent,
+              border: "none",
+              borderRadius: 8,
+              cursor: isLoadingNewDept ? "not-allowed" : "pointer",
+              color: "#fff",
+              fontSize: 13,
+              fontWeight: 600,
+              transition: "all 0.15s",
+              opacity: isLoadingNewDept ? 0.6 : 1,
+            }}
+            onMouseEnter={(e) => !isLoadingNewDept && (e.currentTarget.style.background = C.accentMid)}
+            onMouseLeave={(e) => !isLoadingNewDept && (e.currentTarget.style.background = C.accent)}
+          >
+            {Icon.plus}
+            Yeni Departman
+          </button>
+        )}
       </div>
 
       {departments.length === 0 ? (
@@ -837,6 +900,7 @@ function OverviewView({ onSelectDepartment, departments = [], onNewDepartment, o
               onSelect={onSelectDepartment}
               onEdit={handleEditClick}
               onDelete={onDeleteDepartment}
+              isAdmin={isAdmin}
             />
           ))}
         </div>
@@ -866,7 +930,7 @@ function OverviewView({ onSelectDepartment, departments = [], onNewDepartment, o
 }
 
 // Detay Görünümü
-function DetailView({ department, onBack, onTicketClick = null, onEditDepartment }) {
+function DetailView({ department, onBack, onTicketClick = null, onEditDepartment, onReorderStaff }) {
   const [isEditingTimeout, setIsEditingTimeout] = useState(false);
   const [timeoutValue, setTimeoutValue] = useState(department?.escalation_timeout || 20);
   const [isSaving, setIsSaving] = useState(false);
@@ -886,7 +950,7 @@ function DetailView({ department, onBack, onTicketClick = null, onEditDepartment
       setTimeoutValue(department?.escalation_timeout || 20);
       return;
     }
-    
+
     setIsSaving(true);
     if (onEditDepartment) {
       try {
@@ -1013,11 +1077,54 @@ function DetailView({ department, onBack, onTicketClick = null, onEditDepartment
                       <div style={{ fontSize: 12, color: C.textMid, marginTop: 2 }}>{staff.telegram_chat_id}</div>
                     </div>
                     <div>
-                      <div style={{ 
-                        background: C.accentLight, color: C.accent, 
-                        padding: "4px 8px", borderRadius: 6, fontSize: 12, fontWeight: 600 
-                      }}>
-                        Sıra {staff.priority}
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <div style={{
+                          background: C.accentLight, color: C.accent,
+                          padding: "6px 10px", borderRadius: 6, fontSize: 12, fontWeight: 600,
+                          display: "flex", alignItems: "center", gap: 6
+                        }}>
+                          <span>Sıra {staff.priority}</span>
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                          <button
+                            disabled={idx === 0}
+                            onClick={() => onReorderStaff && onReorderStaff(department.id, staff.id, "up")}
+                            style={{
+                              border: "none",
+                              background: "none",
+                              cursor: idx === 0 ? "not-allowed" : "pointer",
+                              color: idx === 0 ? C.border : C.accent,
+                              padding: 2,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              opacity: idx === 0 ? 0.4 : 1,
+                              transition: "all 0.15s",
+                            }}
+                            title="Yukarı Taşı"
+                          >
+                            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15" /></svg>
+                          </button>
+                          <button
+                            disabled={idx === staffList.length - 1}
+                            onClick={() => onReorderStaff && onReorderStaff(department.id, staff.id, "down")}
+                            style={{
+                              border: "none",
+                              background: "none",
+                              cursor: idx === staffList.length - 1 ? "not-allowed" : "pointer",
+                              color: idx === staffList.length - 1 ? C.border : C.accent,
+                              padding: 2,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              opacity: idx === staffList.length - 1 ? 0.4 : 1,
+                              transition: "all 0.15s",
+                            }}
+                            title="Aşağı Taşı"
+                          >
+                            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9" /></svg>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1158,7 +1265,31 @@ function DetailView({ department, onBack, onTicketClick = null, onEditDepartment
                   <td style={{ padding: "12px 16px", fontSize: 13, color: C.text }}>
                     <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 200 }}>{ticket.subject || "—"}</div>
                   </td>
-                  <td style={{ padding: "12px 16px", fontSize: 12, color: C.textMid }}>{new Date(ticket.created_at).toLocaleDateString("tr-TR")}</td>
+                  <td style={{ padding: "12px 16px" }}>
+                    <div>
+                      <span style={{ display: "block", fontSize: 13, color: C.text }}>
+                        {(() => {
+                          const d = toUtcDate(ticket.created_at);
+                          if (!d) return "—";
+                          const day = String(d.getDate()).padStart(2, '0');
+                          const month = String(d.getMonth() + 1).padStart(2, '0');
+                          const year = d.getFullYear();
+                          return `${day}.${month}.${year}`;
+                        })()}
+                      </span>
+                      <span style={{ display: "block", fontSize: 11, color: C.textLight, marginTop: 2 }}>
+                        Açılış: {(() => {
+                          const d = toUtcDate(ticket.created_at);
+                          if (!d) return "--:--";
+                          return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                        })()} | Kapanış: {ticket.status === "closed" ? (() => {
+                          const d = toUtcDate(ticket.closed_at);
+                          if (!d) return "--:--";
+                          return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                        })() : '--:--'}
+                      </span>
+                    </div>
+                  </td>
                   <td style={{ padding: "12px 16px" }}><StatusChip status={ticket.status} /></td>
                 </tr>
               ))}
@@ -1180,7 +1311,9 @@ export default function Departments({
   onAddDepartment,
   onEditDepartment,
   onDeleteDepartment,
+  onReorderStaff = null,
   isLoadingNewDept = false,
+  isAdmin = true,           // false = staff role: hide mutations
 }) {
   const [view, setView] = useState("overview"); // "overview" or "detail"
   const [selectedDepartment, setSelectedDepartment] = useState(null);
@@ -1204,7 +1337,7 @@ export default function Departments({
 
   if (view === "detail" && selectedDepartment) {
     try {
-      return <DetailView department={selectedDepartment} onBack={handleBack} onTicketClick={onSelectTicket} onEditDepartment={onEditDepartment} />;
+      return <DetailView department={selectedDepartment} onBack={handleBack} onTicketClick={onSelectTicket} onEditDepartment={onEditDepartment} onReorderStaff={onReorderStaff} />;
     } catch (err) {
       console.error("Error in DetailView:", err);
       return (
@@ -1225,6 +1358,7 @@ export default function Departments({
         onEditDepartment={onEditDepartment}
         onDeleteDepartment={onDeleteDepartment}
         isLoadingNewDept={isLoadingNewDept}
+        isAdmin={isAdmin}
       />
     );
   } catch (err) {
