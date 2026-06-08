@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { useAuth } from "./AuthContext";
 import UserAvatar from "./UserAvatar";
@@ -19,6 +19,65 @@ export default function AdminUserProfileModal({ isOpen, onClose, user, onUpdateU
 
   const { user: currentUser, token, BASE_URL } = useAuth();
   const [loading, setLoading] = useState(false);
+  
+  const [isEditingEmail, setIsEditingEmail] = useState(false);
+  const [editedEmail, setEditedEmail] = useState("");
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendToast, setResendToast] = useState(null); // { type: "success"|"error", msg: string }
+
+  useEffect(() => {
+    setEditedEmail(user?.email || "");
+    setIsEditingEmail(false);
+    setResendToast(null);
+  }, [user]);
+
+  const handleResendVerification = async () => {
+    setResendingVerification(true);
+    setResendToast(null);
+    try {
+      await axios.post(
+        `${BASE_URL}/api/v1/web-admin/admin/users/${user.id}/resend-verification`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setResendToast({ type: "success", msg: "Doğrulama e-postası gönderildi." });
+    } catch (error) {
+      setResendToast({ type: "error", msg: error.response?.data?.detail || "E-posta gönderilemedi." });
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
+  const handleSaveEmail = async () => {
+    const trimmed = editedEmail.trim();
+    if (!trimmed) {
+      alert("E-posta adresi boş olamaz.");
+      return;
+    }
+    if (trimmed.toLowerCase() === user.email?.toLowerCase()) {
+      setIsEditingEmail(false);
+      return;
+    }
+
+    setSavingEmail(true);
+    try {
+      const response = await axios.put(
+        `${BASE_URL}/api/v1/web-admin/admin/users/${user.id}/email`,
+        { email: trimmed },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (onUpdateUser) {
+        onUpdateUser({ ...response.data, is_verified: false });
+      }
+      setIsEditingEmail(false);
+      setResendToast({ type: "success", msg: "E-posta güncellendi. Doğrulama göndermek için \"Doğrulama Gönder\" butonuna tıklayın." });
+    } catch (error) {
+      alert(`E-posta güncellenirken hata oluştu: ${error.response?.data?.detail || error.message}`);
+    } finally {
+      setSavingEmail(false);
+    }
+  };
 
   const isSelf = currentUser?.id === user?.admin_id || currentUser?.email === user?.email;
 
@@ -96,8 +155,8 @@ export default function AdminUserProfileModal({ isOpen, onClose, user, onUpdateU
         style={{
           background: C.surface,
           borderRadius: 20,
-          width: "90%",
-          maxWidth: 500,
+          width: "95%",
+          maxWidth: 720,
           maxHeight: "95vh",
           overflowY: "auto",
           boxShadow: "0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)",
@@ -186,10 +245,141 @@ export default function AdminUserProfileModal({ isOpen, onClose, user, onUpdateU
             
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {/* E-posta */}
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, borderBottom: `1px solid ${C.border}`, paddingBottom: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, borderBottom: `1px solid ${C.border}`, paddingBottom: 8 }}>
                 <span style={{ color: C.textMid, fontWeight: 500 }}>E-posta</span>
-                <span style={{ color: C.text, fontWeight: 600 }}>{user.email || "—"}</span>
+                {isEditingEmail ? (
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", width: "70%", justifyContent: "flex-end" }}>
+                    <input
+                      type="email"
+                      value={editedEmail}
+                      onChange={e => setEditedEmail(e.target.value)}
+                      style={{
+                        padding: "4px 8px",
+                        borderRadius: 6,
+                        border: `1.5px solid ${C.accent}`,
+                        fontSize: 13,
+                        fontWeight: 600,
+                        outline: "none",
+                        width: "60%",
+                        color: C.text,
+                      }}
+                    />
+                    <button
+                      onClick={handleSaveEmail}
+                      disabled={savingEmail}
+                      style={{
+                        background: C.accent,
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: 6,
+                        padding: "4px 10px",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: savingEmail ? "not-allowed" : "pointer"
+                      }}
+                    >
+                      {savingEmail ? "..." : "Kaydet"}
+                    </button>
+                    <button
+                      onClick={() => { setIsEditingEmail(false); setEditedEmail(user.email || ""); }}
+                      style={{
+                        background: "#F3F4F6",
+                        color: C.text,
+                        border: `1px solid ${C.border}`,
+                        borderRadius: 6,
+                        padding: "4px 10px",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: "pointer"
+                      }}
+                    >
+                      İptal
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {/* Top line: email + pencil */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ color: C.text, fontWeight: 600 }}>{user.email || "—"}</span>
+                      {/* Unverified badge */}
+                      {user.web_role && user.is_verified === false && (
+                        <span style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          color: "#D97706",
+                          background: "#FFFBEB",
+                          border: "1px solid #FDE68A",
+                          borderRadius: 4,
+                          padding: "1px 6px",
+                        }}>Doğrulanmadı</span>
+                      )}
+                      {/* Edit pencil */}
+                      {user.web_role && (
+                        <button
+                          onClick={() => setIsEditingEmail(true)}
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            cursor: "pointer",
+                            fontSize: 13,
+                            color: C.accent,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            opacity: 0.8,
+                            padding: 0,
+                          }}
+                          title="E-postayı Düzenle"
+                        >
+                          ✏️
+                        </button>
+                      )}
+                    </div>
+                    {/* Second line: resend button (only when unverified) */}
+                    {user.web_role && user.is_verified === false && (
+                      <button
+                        onClick={handleResendVerification}
+                        disabled={resendingVerification}
+                        title="Doğrulama E-postası Gönder"
+                        style={{
+                          alignSelf: "flex-start",
+                          background: resendingVerification ? "#F3F4F6" : "#FFFBEB",
+                          border: "1px solid #FDE68A",
+                          borderRadius: 6,
+                          padding: "4px 12px",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: "#D97706",
+                          cursor: resendingVerification ? "not-allowed" : "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                        }}
+                      >
+                        {resendingVerification ? "⏳" : "✉️"} {resendingVerification ? "Gönderiliyor..." : "Doğrulama Gönder"}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {/* Toast for resend action */}
+              {resendToast && (
+                <div style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  background: resendToast.type === "success" ? "#ECFDF5" : "#FEF2F2",
+                  border: `1px solid ${resendToast.type === "success" ? "#6EE7B7" : "#FECACA"}`,
+                  color: resendToast.type === "success" ? "#065F46" : "#991B1B",
+                }}>
+                  {resendToast.type === "success" ? "✓" : "✕"} {resendToast.msg}
+                  <button onClick={() => setResendToast(null)} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: "inherit", fontSize: 14, lineHeight: 1 }}>×</button>
+                </div>
+              )}
 
               {/* Telefon */}
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, borderBottom: `1px solid ${C.border}`, paddingBottom: 8 }}>

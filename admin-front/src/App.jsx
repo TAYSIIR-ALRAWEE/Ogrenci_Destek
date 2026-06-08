@@ -9,23 +9,24 @@ import { useAuth } from "./AuthContext";
 import UserAvatar from "./UserAvatar";
 import ProfileModal from "./ProfileModal";
 import AdminUserProfileModal from "./AdminUserProfileModal";
+import myLogo from './assets/hero.png';
 
 
 // ─── Tasarım Belirteçleri ────────────────────────────────────────────────────────────
 const C = {
-  bg:          "#F7F8FA",
-  surface:     "#FFFFFF",
-  sidebar:     "#FFFFFF",
-  border:      "#EAECF0",
-  accent:      "#5B6AF0",
+  bg: "#F7F8FA",
+  surface: "#FFFFFF",
+  sidebar: "#FFFFFF",
+  border: "#EAECF0",
+  accent: "#5B6AF0",
   accentLight: "#EEF0FD",
-  accentMid:   "#8B96F5",
-  text:        "#111827",
-  textMid:     "#6B7280",
-  textLight:   "#9CA3AF",
-  open:        { bg: "#FFF4E5", text: "#B45309" },
-  closed:      { bg: "#ECFDF5", text: "#065F46" },
-  progress:    { bg: "#EFF6FF", text: "#1D4ED8" },
+  accentMid: "#8B96F5",
+  text: "#111827",
+  textMid: "#6B7280",
+  textLight: "#9CA3AF",
+  open: { bg: "#FFF4E5", text: "#B45309" },
+  closed: { bg: "#ECFDF5", text: "#065F46" },
+  progress: { bg: "#EFF6FF", text: "#1D4ED8" },
 };
 
 // ─── API ──────────────────────────────────────────────────────────────────────
@@ -62,9 +63,9 @@ function fmtDateOnly(iso) {
   if (!iso) return "—";
   const d = toUtcDate(iso);
   if (!d) return "—";
-  const day   = String(d.getDate()).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
   const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year  = d.getFullYear();
+  const year = d.getFullYear();
   return `${day}.${month}.${year}`;
 }
 
@@ -72,7 +73,7 @@ function formatTimeOnly(iso) {
   if (!iso) return "--:--";
   const d = toUtcDate(iso);
   if (!d) return "--:--";
-  const hr  = String(d.getHours()).padStart(2, '0');
+  const hr = String(d.getHours()).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
   return `${hr}:${min}`;
 }
@@ -82,16 +83,16 @@ function fmtDateTimeFull(iso) {
   const d = toUtcDate(iso);
   if (!d) return "—";
   const dateStr = d.toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
-  const hr  = String(d.getHours()).padStart(2, '0');
+  const hr = String(d.getHours()).padStart(2, '0');
   const min = String(d.getMinutes()).padStart(2, '0');
   return `${dateStr} - ${hr}:${min}`;
 }
 
 function StatusChip({ status }) {
   const map = {
-    open:        { label: "Açık",    ...C.open     },
-    closed:      { label: "Kapalı", ...C.closed    },
-    in_progress: { label: "İşlemde",...C.progress  },
+    open: { label: "Açık", ...C.open },
+    closed: { label: "Kapalı", ...C.closed },
+    in_progress: { label: "İşlemde", ...C.progress },
   };
   const s = map[status] || { label: status, bg: C.border, text: C.textMid };
   return (
@@ -109,34 +110,34 @@ function Shimmer({ w = "100%", h = 16 }) {
       width: w, height: h, borderRadius: 6,
       background: "linear-gradient(90deg,#F0F0F0 25%,#E0E0E0 50%,#F0F0F0 75%)",
       backgroundSize: "200% 100%", animation: "shimmer 1.4s infinite",
-    }}/>
+    }} />
   );
 }
 
 // ─── İkonlar ────────────────────────────────────────────────────────────────────
 const Icon = {
-  dashboard: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>,
-  tickets:   <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>,
-  users:     <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>,
-  departments: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16"/><path d="M9 21v-4a2 2 0 012-2h2a2 2 0 012 2v4"/><path d="M9 7h6"/><path d="M9 11h6"/></svg>,
-  settings:  <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>,
-  search:    <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>,
-  bell:      <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>,
-  students:  <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M12 14l9-5-9-5-9 5 9 5z"/><path d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"/></svg>,
-  staff:     <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>,
-  openT:     <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>,
-  closedT:   <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>,
-  xmark:     <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>,
-  check:     <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>,
+  dashboard: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>,
+  tickets: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>,
+  users: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" /></svg>,
+  departments: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M3 21h18" /><path d="M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16" /><path d="M9 21v-4a2 2 0 012-2h2a2 2 0 012 2v4" /><path d="M9 7h6" /><path d="M9 11h6" /></svg>,
+  settings: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" /></svg>,
+  search: <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" /></svg>,
+  bell: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0" /></svg>,
+  students: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M12 14l9-5-9-5-9 5 9 5z" /><path d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" /></svg>,
+  staff: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75" /></svg>,
+  openT: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 8v4l3 3" /></svg>,
+  closedT: <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>,
+  xmark: <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>,
+  check: <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>,
 };
 
 // ─── Gezinti Yapılandırması ───────────────────────────────────────────────────────────────
 const NAV_ITEMS = [
-  { id: "dashboard",    label: "Dashboard",    icon: Icon.dashboard },
-  { id: "tickets",      label: "Talepler",     icon: Icon.tickets   },
-  { id: "kullaniciler", label: "Kullanıcılar", icon: Icon.users     },
+  { id: "dashboard", label: "Dashboard", icon: Icon.dashboard },
+  { id: "tickets", label: "Talepler", icon: Icon.tickets },
+  { id: "kullaniciler", label: "Kullanıcılar", icon: Icon.users },
   { id: "departmanlar", label: "Departmanlar", icon: Icon.departments },
-  { id: "ayarlar",      label: "Ayarlar",      icon: Icon.settings  },
+  { id: "ayarlar", label: "Ayarlar", icon: Icon.settings },
 ];
 
 // ─── Talep Detayı Modalı ───────────────────────────────────────────────────────
@@ -202,7 +203,7 @@ function TicketModal({ ticket, onClose, onMarkClosed }) {
     if (!ticket) return;
     setLoadingMessages(true);
     setMessageError(false);
-    
+
     axios
       .get(`${API}/tickets/${ticket.id}/messages`, { headers: getAuthHeaders() })
       .then(res => {
@@ -223,23 +224,23 @@ function TicketModal({ ticket, onClose, onMarkClosed }) {
   // Calculate response time
   function calculateResponseTime() {
     if (!messages || messages.length === 0) return "Henüz yanıtlanmadı";
-    
+
     // İlk PERSONEL_ÖĞRENCİ mesajını bul
     const staffResponse = messages.find(msg => msg.direction === "STAFF_TO_STUDENT");
     if (!staffResponse) return "Henüz yanıtlanmadı";
-    
+
     const createdTime = new Date(ticket.created_at).getTime();
     const responseTime = new Date(staffResponse.created_at).getTime();
     const diffMs = responseTime - createdTime;
-    
+
     // Okunabilir formata dönüştür (Türkçe)
     const diffMins = Math.floor(diffMs / 60000);
     const diffHours = Math.floor(diffMins / 60);
     const diffDays = Math.floor(diffHours / 24);
-    
+
     if (diffDays > 0) {
       const remainingHours = diffHours % 24;
-      return remainingHours > 0 
+      return remainingHours > 0
         ? `${diffDays} Gün ${remainingHours} Saat`
         : `${diffDays} Gün`;
     } else if (diffHours > 0) {
@@ -315,6 +316,22 @@ function TicketModal({ ticket, onClose, onMarkClosed }) {
           <DetailRow label="Durum"><StatusChip status={ticket.status} /></DetailRow>
           <DetailRow label="Öğrenci">{ticket.student_display_name || "—"}</DetailRow>
           <DetailRow label="Konu">{ticket.subject || "—"}</DetailRow>
+          <DetailRow label="Sorumlu Personel">
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              {ticket.assigned_staff_name || "Atanmadı"}
+              {ticket.escalation_level > 1 && (
+                <span style={{
+                  fontSize: 11, fontWeight: 700,
+                  color: "#EA580C",
+                  background: "#FFF7ED",
+                  border: "1px solid #FED7AA",
+                  borderRadius: 6,
+                  padding: "1px 7px",
+                  letterSpacing: "0.02em",
+                }}>⚠️ Admin Yönlendirmesi</span>
+              )}
+            </span>
+          </DetailRow>
           <DetailRow label="Oluşturulma Tarihi">{fmtDateTimeFull(ticket.created_at)}</DetailRow>
           <DetailRow label="Kapanış Tarihi ve Saati">
             {ticket.status === "closed" ? fmtDateTimeFull(ticket.closed_at) : "Henüz kapatılmadı"}
@@ -359,7 +376,7 @@ function TicketModal({ ticket, onClose, onMarkClosed }) {
             <div style={{ fontSize: 11, fontWeight: 600, color: C.textLight, textTransform: "uppercase", letterSpacing: "0.07em", marginBottom: 12 }}>
               Mesaj Geçmişi
             </div>
-            
+
             {loadingMessages ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {[1, 2, 3].map(i => (
@@ -379,42 +396,53 @@ function TicketModal({ ticket, onClose, onMarkClosed }) {
                 ref={messageContainerRef}
                 style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 300, overflowY: "auto" }}
               >
-                {messages.map(msg => {
-                  const isStudent = msg.direction === "STUDENT_TO_STAFF" || msg.direction === "STUDENT_TO_BOT";
-                  return (
-                    <div
-                      key={msg.id}
-                      style={{
-                        display: "flex",
-                        justifyContent: isStudent ? "flex-start" : "flex-end",
-                      }}
-                    >
+                {/* Deduplicate by id before rendering */}
+                {messages
+                  .filter((msg, idx, arr) => arr.findIndex(m => m.id === msg.id) === idx)
+                  .map(msg => {
+                    // DB returns lowercase direction strings ("student_to_bot", "staff_to_student")
+                    const dir = (msg.direction || "").toLowerCase();
+                    const isStudent = dir === "student_to_bot" || dir === "student_to_staff";
+                    const label = isStudent ? "Öğrenci" : "Destek";
+                    return (
                       <div
+                        key={msg.id}
                         style={{
-                          maxWidth: "75%",
-                          padding: "10px 12px",
-                          borderRadius: 10,
-                          background: isStudent ? C.bg : C.accent,
-                          color: isStudent ? C.text : "#fff",
-                          fontSize: 12,
-                          lineHeight: 1.5,
-                          wordBreak: "break-word",
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: isStudent ? "flex-start" : "flex-end",
                         }}
                       >
-                        {msg.text}
+                        {/* Sender label */}
+                        <div style={{
+                          fontSize: 10, fontWeight: 700,
+                          color: isStudent ? C.textMid : C.accent,
+                          textTransform: "uppercase", letterSpacing: "0.05em",
+                          marginBottom: 3,
+                        }}>
+                          {label}
+                        </div>
                         <div
                           style={{
-                            fontSize: 10,
-                            marginTop: 4,
-                            opacity: 0.7,
+                            maxWidth: "75%",
+                            padding: "10px 12px",
+                            borderRadius: isStudent ? "4px 12px 12px 12px" : "12px 4px 12px 12px",
+                            background: isStudent ? "#F3F4F6" : C.accent,
+                            color: isStudent ? "#1F2937" : "#fff",
+                            fontSize: 13,
+                            lineHeight: 1.55,
+                            wordBreak: "break-word",
+                            boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
                           }}
                         >
-                          {formatMessageTime(msg.created_at)}
+                          {msg.text}
+                          <div style={{ fontSize: 10, marginTop: 5, opacity: 0.65, textAlign: "right" }}>
+                            {formatMessageTime(msg.created_at)}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
               </div>
             )}
           </div>
@@ -488,12 +516,10 @@ function Sidebar({ currentView, onNavigate, user, onOpenProfile }) {
       <div style={{ padding: "28px 24px 20px", borderBottom: `1px solid ${C.border}` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{
-            width: 32, height: 32, borderRadius: 8, background: C.accent,
+            width: 32, height: 32, background: "transparent",
             display: "flex", alignItems: "center", justifyContent: "center",
           }}>
-            <svg width="16" height="16" fill="white" viewBox="0 0 24 24">
-              <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
-            </svg>
+            <img src={myLogo} alt="Logo" style={{ width: "32px", height: "32px", objectFit: "contain" }} />
           </div>
           <div>
             <div style={{ fontSize: 13, fontWeight: 700, color: C.text, letterSpacing: "-0.01em" }}>Helpdesk</div>
@@ -532,15 +558,15 @@ function Sidebar({ currentView, onNavigate, user, onOpenProfile }) {
         })}
       </nav>
 
-      <div 
+      <div
         onClick={onOpenProfile}
-        style={{ 
-          margin: 12, 
-          padding: "10px 12px", 
-          background: C.bg, 
-          borderRadius: 10, 
-          display: "flex", 
-          alignItems: "center", 
+        style={{
+          margin: 12,
+          padding: "10px 12px",
+          background: C.bg,
+          borderRadius: 10,
+          display: "flex",
+          alignItems: "center",
           gap: 10,
           cursor: "pointer",
           transition: "all 0.15s ease",
@@ -637,7 +663,7 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
     try {
       // Optimistically update the UI state instantly
       setAlerts(prevAlerts => prevAlerts.map(a => ({ ...a, is_read: true })));
-      
+
       await fetch(`${API}/alerts/mark-all-read`, {
         method: "PUT",
         headers: getAuthHeaders(),
@@ -660,7 +686,7 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
       <div style={{ flex: 1 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, background: C.bg, borderRadius: 8, padding: "7px 12px", maxWidth: 280, border: `1px solid ${C.border}` }}>
           <span style={{ color: C.textLight }}>{Icon.search}</span>
-          <input placeholder="Ara…" style={{ border: "none", background: "transparent", outline: "none", fontSize: 13, color: C.text, width: "100%", fontFamily: "inherit" }}/>
+          <input placeholder="Ara…" style={{ border: "none", background: "transparent", outline: "none", fontSize: 13, color: C.text, width: "100%", fontFamily: "inherit" }} />
         </div>
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 16, position: "relative" }}>
@@ -668,19 +694,19 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.textMid }}>
           {wsStatus === "open" && (
             <>
-              <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#10B981", display: "inline-block", boxShadow: "0 0 0 2px #D1FAE5", animation: "pulse 2s infinite" }}/>
+              <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#10B981", display: "inline-block", boxShadow: "0 0 0 2px #D1FAE5", animation: "pulse 2s infinite" }} />
               Canlı
             </>
           )}
           {wsStatus === "connecting" && (
             <>
-              <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#F59E0B", display: "inline-block", boxShadow: "0 0 0 2px #FEF3C7" }}/>
+              <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#F59E0B", display: "inline-block", boxShadow: "0 0 0 2px #FEF3C7" }} />
               Bağlanıyor…
             </>
           )}
           {wsStatus === "closed" && (
             <>
-              <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#EF4444", display: "inline-block", boxShadow: "0 0 0 2px #FEE2E2" }}/>
+              <span style={{ width: 7, height: 7, borderRadius: "50%", background: "#EF4444", display: "inline-block", boxShadow: "0 0 0 2px #FEE2E2" }} />
               Bağlantı Kesildi
             </>
           )}
@@ -688,14 +714,14 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
 
         {/* Notification Bell Container */}
         <div style={{ position: "relative" }}>
-          <button 
+          <button
             onClick={() => setShowDropdown(prev => !prev)}
-            style={{ 
-              background: "none", 
-              border: "none", 
-              cursor: "pointer", 
-              color: showDropdown ? C.accent : C.textMid, 
-              position: "relative", 
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: showDropdown ? C.accent : C.textMid,
+              position: "relative",
               padding: 6,
               borderRadius: "50%",
               display: "flex",
@@ -708,16 +734,16 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
           >
             {Icon.bell}
             {unreadCount > 0 && (
-              <span style={{ 
-                position: "absolute", 
-                top: 4, 
-                right: 4, 
-                width: 8, 
-                height: 8, 
-                borderRadius: "50%", 
+              <span style={{
+                position: "absolute",
+                top: 4,
+                right: 4,
+                width: 8,
+                height: 8,
+                borderRadius: "50%",
                 background: C.accent,
                 boxShadow: `0 0 0 2px ${C.surface}`,
-              }}/>
+              }} />
             )}
           </button>
 
@@ -739,23 +765,23 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
               overflow: "hidden",
             }}>
               {/* Header */}
-              <div style={{ 
-                padding: "12px 16px", 
-                borderBottom: `1px solid ${C.border}`, 
-                display: "flex", 
-                justifyContent: "space-between", 
+              <div style={{
+                padding: "12px 16px",
+                borderBottom: `1px solid ${C.border}`,
+                display: "flex",
+                justifyContent: "space-between",
                 alignItems: "center",
                 background: C.bg,
               }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Sistem Bildirimleri</span>
                 {unreadCount > 0 && (
-                  <span style={{ 
-                    fontSize: 11, 
-                    fontWeight: 600, 
-                    color: C.accent, 
-                    background: C.accentLight, 
-                    padding: "2px 8px", 
-                    borderRadius: 10 
+                  <span style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: C.accent,
+                    background: C.accentLight,
+                    padding: "2px 8px",
+                    borderRadius: 10
                   }}>
                     {unreadCount} Yeni
                   </span>
@@ -774,7 +800,7 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
                     const ignoredStaff = alert.ignored_by_staff || [];
                     const staffText = ignoredStaff.length > 0 ? ignoredStaff.join(", ") : "Temsilciler";
                     return (
-                      <div 
+                      <div
                         key={alert.id}
                         onClick={() => handleAlertClick(alert)}
                         style={{
@@ -792,23 +818,23 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
                       >
                         {/* Status Dot */}
                         {!alert.is_read && (
-                          <span style={{ 
-                            width: 6, 
-                            height: 6, 
-                            borderRadius: "50%", 
-                            background: C.accent, 
-                            marginTop: 6, 
-                            flexShrink: 0 
-                          }}/>
+                          <span style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: "50%",
+                            background: C.accent,
+                            marginTop: 6,
+                            flexShrink: 0
+                          }} />
                         )}
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 3 }}>
                             <span style={{ fontSize: 12, fontWeight: 700, color: C.text }}>Talep #{alert.ticket_id}</span>
                             <span style={{ fontSize: 10, color: C.textLight }}>{new Date(alert.created_at).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}</span>
                           </div>
-                          <p style={{ 
-                            fontSize: 12, 
-                            color: C.textMid, 
+                          <p style={{
+                            fontSize: 12,
+                            color: C.textMid,
                             margin: "2px 0",
                             whiteSpace: "nowrap",
                             overflow: "hidden",
@@ -833,14 +859,14 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
               </div>
 
               {/* Footer */}
-              <div style={{ 
-                padding: "8px 16px", 
-                borderTop: `1px solid ${C.border}`, 
-                display: "flex", 
+              <div style={{
+                padding: "8px 16px",
+                borderTop: `1px solid ${C.border}`,
+                display: "flex",
                 justifyContent: "center",
                 background: C.surface,
               }}>
-                <button 
+                <button
                   onClick={handleMarkAllRead}
                   disabled={unreadCount === 0}
                   style={{
@@ -864,11 +890,11 @@ function Topbar({ onNavigate, onSelectTicket, wsStatus, wsAlertSignal, onLogout,
 
         {/* User avatar + Logout */}
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div 
+          <div
             onClick={onOpenProfile}
-            style={{ 
-              display: "flex", 
-              alignItems: "center", 
+            style={{
+              display: "flex",
+              alignItems: "center",
               cursor: "pointer",
               transition: "transform 0.15s ease",
             }}
@@ -931,7 +957,7 @@ function ChartTooltip({ active, payload, label }) {
       <div style={{ fontWeight: 600, color: C.text, marginBottom: 6 }}>{label}</div>
       {payload.map(p => (
         <div key={p.name} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 3 }}>
-          <span style={{ width: 8, height: 8, borderRadius: "50%", background: p.color, display: "inline-block" }}/>
+          <span style={{ width: 8, height: 8, borderRadius: "50%", background: p.color, display: "inline-block" }} />
           <span style={{ color: C.textMid }}>{p.name === "open" ? "Açık" : "Kapalı"}:</span>
           <span style={{ fontWeight: 600, color: C.text }}>{p.value}</span>
         </div>
@@ -947,7 +973,7 @@ function TicketsTable({ tickets, onRowClick, limit }) {
     <table style={{ width: "100%", borderCollapse: "collapse" }}>
       <thead>
         <tr style={{ background: C.bg }}>
-          {["ID", "Öğrenci", "Konu", "Tarih", "Durum", "Değerlendirme"].map(h => (
+          {["ID", "Öğrenci", "Konu", "Personel", "Tarih", "Durum", "Değerlendirme"].map(h => (
             <th key={h} style={{ padding: "10px 20px", textAlign: "left", fontSize: 11, fontWeight: 600, color: C.textLight, letterSpacing: "0.06em", textTransform: "uppercase" }}>{h}</th>
           ))}
         </tr>
@@ -964,8 +990,24 @@ function TicketsTable({ tickets, onRowClick, limit }) {
             >
               <td style={{ padding: "13px 20px", fontSize: 13, color: C.textMid, fontWeight: 500 }}>#{t.id}</td>
               <td style={{ padding: "13px 20px", fontSize: 13, color: C.text, fontWeight: 500 }}>{t.student_display_name || "—"}</td>
-              <td style={{ padding: "13px 20px", fontSize: 13, color: C.text, maxWidth: 240 }}>
+              <td style={{ padding: "13px 20px", fontSize: 13, color: C.text, maxWidth: 200 }}>
                 <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.subject || "—"}</div>
+              </td>
+              {/* PERSONEL column */}
+              <td style={{ padding: "13px 20px", fontSize: 13, color: C.text, whiteSpace: "nowrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <span>{t.assigned_staff_name || <span style={{ color: C.textLight }}>Atanmadı</span>}</span>
+                  {t.escalation_level > 1 && (
+                    <span style={{
+                      fontSize: 10, fontWeight: 700,
+                      color: "#EA580C",
+                      background: "#FFF7ED",
+                      border: "1px solid #FED7AA",
+                      borderRadius: 5,
+                      padding: "1px 5px",
+                    }}>2. Sıra</span>
+                  )}
+                </div>
               </td>
               <td style={{ padding: "13px 20px" }}>
                 <div>
@@ -983,7 +1025,7 @@ function TicketsTable({ tickets, onRowClick, limit }) {
           ))
           : Array.from({ length: 5 }).map((_, i) => (
             <tr key={i} style={{ borderTop: `1px solid ${C.border}` }}>
-              {[40, 90, 160, 80, 60, 70].map((w, c) => (
+              {[40, 90, 160, 90, 80, 60, 70].map((w, c) => (
                 <td key={c} style={{ padding: "14px 20px" }}><Shimmer h={14} w={w} /></td>
               ))}
             </tr>
@@ -1284,7 +1326,7 @@ function EditStaffModal({ isOpen, onClose, onSubmit, isLoading, user, department
   if (!isOpen || !user) return null;
 
   const handleToggleDept = (id) => {
-    setSelectedDeptIds(prev => 
+    setSelectedDeptIds(prev =>
       prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
     );
   };
@@ -1544,7 +1586,7 @@ function UsersView({ users, departments, onAddStaffClick, onEditStaffClick, onDe
               <td style={{ padding: "13px 20px", textAlign: "center", display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap" }}>
                 <ActionButton label="Profil" color="#8B5CF6" onClick={() => onViewProfile && onViewProfile(u)} />
                 <ActionButton label="Düzenle" color={C.accent} onClick={() => onEditStaffClick(u)} />
-                <ActionButton label="Öğrenci Yap" color="#10B981" onClick={() => onDemote(u)} />
+                <ActionButton label="Öğrenci Yap" color="#10B981" onClick={(e) => { e.stopPropagation(); onDemote(u); }} />
                 <ActionButton label="Sil" color="#EF4444" onClick={() => onDelete(u)} />
               </td>
             </tr>
@@ -1747,19 +1789,19 @@ function UsersView({ users, departments, onAddStaffClick, onEditStaffClick, onDe
 // ─── Ayarlar Görünümü ────────────────────────────────────────────────────────
 function SettingsView() {
   const [form, setForm] = useState({
-    rule_a_idle_hours:    "",
-    rule_c_grace_hours:   "",
-    rule_z_zombie_hours:  "",
-    bot_welcome_message:  "",
+    rule_a_idle_hours: "",
+    rule_c_grace_hours: "",
+    rule_z_zombie_hours: "",
+    bot_welcome_message: "",
     rule_a_close_message: "",
     rule_c_close_message: "",
-    work_start_hour:      "",
-    work_end_hour:        "",
-    holiday_dates:        "",
+    work_start_hour: "",
+    work_end_hour: "",
+    holiday_dates: "",
   });
-  const [loading,  setLoading]  = useState(true);
-  const [saving,   setSaving]   = useState(false);
-  const [toast,    setToast]    = useState(null); // { type: "success"|"error", msg: string }
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState(null); // { type: "success"|"error", msg: string }
 
   // --- Load on mount ---
   useEffect(() => {
@@ -1768,15 +1810,15 @@ function SettingsView() {
       .then(data => {
         setForm(prev => ({
           ...prev,
-          rule_a_idle_hours:    data.rule_a_idle_hours    ?? "12",
-          rule_c_grace_hours:   data.rule_c_grace_hours   ?? "2",
-          rule_z_zombie_hours:  data.rule_z_zombie_hours  ?? "24",
-          bot_welcome_message:  data.bot_welcome_message  ?? "",
+          rule_a_idle_hours: data.rule_a_idle_hours ?? "12",
+          rule_c_grace_hours: data.rule_c_grace_hours ?? "2",
+          rule_z_zombie_hours: data.rule_z_zombie_hours ?? "24",
+          bot_welcome_message: data.bot_welcome_message ?? "",
           rule_a_close_message: data.rule_a_close_message ?? "",
           rule_c_close_message: data.rule_c_close_message ?? "",
-          work_start_hour:      data.work_start_hour      ?? "8",
-          work_end_hour:        data.work_end_hour        ?? "18",
-          holiday_dates:        data.holiday_dates        ?? "",
+          work_start_hour: data.work_start_hour ?? "8",
+          work_end_hour: data.work_end_hour ?? "18",
+          holiday_dates: data.holiday_dates ?? "",
         }));
       })
       .catch(() => showToast("error", "Ayarlar yüklenirken hata oluştu."))
@@ -1866,7 +1908,7 @@ function SettingsView() {
             cursor: loading ? "not-allowed" : "text",
           }}
           onFocus={e => e.target.style.borderColor = C.accent}
-          onBlur={e  => e.target.style.borderColor = C.border}
+          onBlur={e => e.target.style.borderColor = C.border}
         />
         <span style={{ fontSize: 13, color: C.textMid }}>{unit}</span>
       </div>
@@ -1876,8 +1918,8 @@ function SettingsView() {
   function SkeletonRow() {
     return (
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 18 }}>
-        <div><Shimmer h={14} w={160}/><div style={{marginTop:6}}><Shimmer h={12} w={220}/></div></div>
-        <Shimmer h={38} w={110}/>
+        <div><Shimmer h={14} w={160} /><div style={{ marginTop: 6 }}><Shimmer h={12} w={220} /></div></div>
+        <Shimmer h={38} w={110} />
       </div>
     );
   }
@@ -1896,10 +1938,10 @@ function SettingsView() {
       <SectionCard
         title="SLA ve Zaman Aşımı Ayarları"
         subtitle="Talebin hangi aşamada otomatik kapatılacağını veya yönlendirileceğini belirler."
-        icon={<svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>}
+        icon={<svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>}
       >
         {loading ? (
-          <><SkeletonRow/><SkeletonRow/><SkeletonRow/></>
+          <><SkeletonRow /><SkeletonRow /><SkeletonRow /></>
         ) : (
           <>
             <Field
@@ -1930,10 +1972,10 @@ function SettingsView() {
       <SectionCard
         title="Çalışma Saatleri ve Resmi Tatiller"
         subtitle="Bu pencere dışında Kural B ve C'nin SLA sayacı duraklar. Kural A ve Z 7/24 çalışır."
-        icon={<svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>}
+        icon={<svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>}
       >
         {loading ? (
-          <><SkeletonRow/><SkeletonRow/><SkeletonRow/></>
+          <><SkeletonRow /><SkeletonRow /><SkeletonRow /></>
         ) : (
           <>
             <Field
@@ -1971,7 +2013,7 @@ function SettingsView() {
                   transition: "border-color 0.15s",
                 }}
                 onFocus={e => e.target.style.borderColor = C.accent}
-                onBlur={e  => e.target.style.borderColor = C.border}
+                onBlur={e => e.target.style.borderColor = C.border}
               />
             </div>
           </>
@@ -1982,12 +2024,12 @@ function SettingsView() {
       <SectionCard
         title="Sistem Mesajları"
         subtitle="Telegram botunun öğrencilere gönderdiği otomatik yanıt metinleri."
-        icon={<svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>}
+        icon={<svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" /></svg>}
       >
         {loading ? (
-          <><Shimmer h={14} w={200}/><div style={{marginTop:10}}><Shimmer h={80} w="100%"/></div>
-            <div style={{marginTop:20}}><Shimmer h={14} w={200}/></div><div style={{marginTop:10}}><Shimmer h={80} w="100%"/></div>
-            <div style={{marginTop:20}}><Shimmer h={14} w={200}/></div><div style={{marginTop:10}}><Shimmer h={80} w="100%"/></div></>
+          <><Shimmer h={14} w={200} /><div style={{ marginTop: 10 }}><Shimmer h={80} w="100%" /></div>
+            <div style={{ marginTop: 20 }}><Shimmer h={14} w={200} /></div><div style={{ marginTop: 10 }}><Shimmer h={80} w="100%" /></div>
+            <div style={{ marginTop: 20 }}><Shimmer h={14} w={200} /></div><div style={{ marginTop: 10 }}><Shimmer h={80} w="100%" /></div></>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
 
@@ -2012,7 +2054,7 @@ function SettingsView() {
                   transition: "border-color 0.15s",
                 }}
                 onFocus={e => e.target.style.borderColor = C.accent}
-                onBlur={e  => e.target.style.borderColor = C.border}
+                onBlur={e => e.target.style.borderColor = C.border}
               />
             </div>
 
@@ -2038,7 +2080,7 @@ function SettingsView() {
                   transition: "border-color 0.15s",
                 }}
                 onFocus={e => e.target.style.borderColor = C.accent}
-                onBlur={e  => e.target.style.borderColor = C.border}
+                onBlur={e => e.target.style.borderColor = C.border}
               />
             </div>
 
@@ -2064,7 +2106,7 @@ function SettingsView() {
                   transition: "border-color 0.15s",
                 }}
                 onFocus={e => e.target.style.borderColor = C.accent}
-                onBlur={e  => e.target.style.borderColor = C.border}
+                onBlur={e => e.target.style.borderColor = C.border}
               />
             </div>
 
@@ -2089,14 +2131,14 @@ function SettingsView() {
           }}
           onMouseEnter={e => { if (!saving && !loading) e.currentTarget.style.background = "#4757D4"; }}
           onMouseLeave={e => { if (!saving && !loading) e.currentTarget.style.background = C.accent; }}
-          onMouseDown={e  => { if (!saving && !loading) e.currentTarget.style.transform = "scale(0.97)"; }}
-          onMouseUp={e    => { e.currentTarget.style.transform = "scale(1)"; }}
+          onMouseDown={e => { if (!saving && !loading) e.currentTarget.style.transform = "scale(0.97)"; }}
+          onMouseUp={e => { e.currentTarget.style.transform = "scale(1)"; }}
         >
           {saving
             ? (<><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-                  style={{ animation: "spin 0.8s linear infinite" }}>
-                  <path d="M21 12a9 9 0 11-6.219-8.56"/>
-                </svg>Kaydediliyor…</>)
+              style={{ animation: "spin 0.8s linear infinite" }}>
+              <path d="M21 12a9 9 0 11-6.219-8.56" />
+            </svg>Kaydediliyor…</>)
             : (<>{Icon.check} Ayarları Kaydet</>)
           }
         </button>
@@ -2107,8 +2149,8 @@ function SettingsView() {
         <div style={{
           position: "fixed", bottom: 28, right: 28,
           background: toast.type === "success" ? "#ECFDF5" : "#FEF2F2",
-          color:      toast.type === "success" ? "#065F46"  : "#991B1B",
-          border:     `1px solid ${toast.type === "success" ? "#6EE7B7" : "#FCA5A5"}`,
+          color: toast.type === "success" ? "#065F46" : "#991B1B",
+          border: `1px solid ${toast.type === "success" ? "#6EE7B7" : "#FCA5A5"}`,
           borderLeft: `4px solid ${toast.type === "success" ? "#10B981" : "#EF4444"}`,
           padding: "13px 20px", borderRadius: 12,
           fontSize: 13, fontWeight: 600,
@@ -2118,8 +2160,8 @@ function SettingsView() {
           zIndex: 9999, maxWidth: 360,
         }}>
           {toast.type === "success"
-            ? <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-            : <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            ? <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
+            : <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
           }
           {toast.msg}
         </div>
@@ -2149,16 +2191,16 @@ function PlaceholderView({ title, description, icon }) {
 // ─── Dashboard View ───────────────────────────────────────────────────────────
 function DashboardView({ stats, tickets, weeklyFlow, departmentDist, error, onTicketClick, onViewAll, user }) {
   const isStaff = user?.role === "staff";
-  
+
   const statCards = isStaff ? [
     { label: "Aktif Görevleriniz", key: "open_tickets", icon: Icon.openT, accent: "#F59E0B" },
     { label: "Ortalama Yanıt Süreniz", key: "avg_response_time", suffix: " dk", icon: Icon.dashboard, accent: "#8B5CF6" },
     { label: "Çözdüğünüz Talepler", key: "closed_tickets", icon: Icon.closedT, accent: "#10B981" },
   ] : [
-    { label: "Toplam Öğrenci",  key: "total_students", icon: Icon.students, delta: "+24", accent: C.accent    },
-    { label: "Personel",        key: "total_staff",    icon: Icon.staff,    delta: "+1",  accent: "#8B5CF6"   },
-    { label: "Açık Talepler",   key: "open_tickets",   icon: Icon.openT,    delta: undefined, accent: "#F59E0B" },
-    { label: "Kapalı Talepler", key: "closed_tickets", icon: Icon.closedT,  delta: undefined, accent: "#10B981" },
+    { label: "Toplam Öğrenci", key: "total_students", icon: Icon.students, delta: "+24", accent: C.accent },
+    { label: "Personel", key: "total_staff", icon: Icon.staff, delta: "+1", accent: "#8B5CF6" },
+    { label: "Açık Talepler", key: "open_tickets", icon: Icon.openT, delta: undefined, accent: "#F59E0B" },
+    { label: "Kapalı Talepler", key: "closed_tickets", icon: Icon.closedT, delta: undefined, accent: "#10B981" },
   ];
 
   return (
@@ -2179,7 +2221,7 @@ function DashboardView({ stats, tickets, weeklyFlow, departmentDist, error, onTi
           const val = stats?.[c.key];
           const formattedVal = val !== undefined ? `${val.toLocaleString("tr-TR")}${c.suffix || ""}` : undefined;
           return (
-            <StatCard key={c.key} label={c.label} value={formattedVal} icon={c.icon} delta={c.delta} accent={c.accent}/>
+            <StatCard key={c.key} label={c.label} value={formattedVal} icon={c.icon} delta={c.delta} accent={c.accent} />
           );
         })}
       </div>
@@ -2196,7 +2238,7 @@ function DashboardView({ stats, tickets, weeklyFlow, departmentDist, error, onTi
               <div style={{ display: "flex", gap: 16, fontSize: 12, color: C.textMid }}>
                 {[["Açık", C.accent], ["Kapalı", "#10B981"]].map(([lbl, clr]) => (
                   <span key={lbl} style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <span style={{ width: 10, height: 3, borderRadius: 2, background: clr, display: "inline-block" }}/>
+                    <span style={{ width: 10, height: 3, borderRadius: 2, background: clr, display: "inline-block" }} />
                     {lbl}
                   </span>
                 ))}
@@ -2207,18 +2249,18 @@ function DashboardView({ stats, tickets, weeklyFlow, departmentDist, error, onTi
                 <AreaChart data={weeklyFlow} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
                   <defs>
                     <linearGradient id="gOpen" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={C.accent} stopOpacity={0.15}/><stop offset="95%" stopColor={C.accent} stopOpacity={0}/>
+                      <stop offset="5%" stopColor={C.accent} stopOpacity={0.15} /><stop offset="95%" stopColor={C.accent} stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="gClosed" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.15}/><stop offset="95%" stopColor="#10B981" stopOpacity={0}/>
+                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.15} /><stop offset="95%" stopColor="#10B981" stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false}/>
-                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false}/>
-                  <YAxis tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false}/>
-                  <Tooltip content={<ChartTooltip />}/>
-                  <Area type="monotone" dataKey="open"   stroke={C.accent}  strokeWidth={2} fill="url(#gOpen)"   dot={false}/>
-                  <Area type="monotone" dataKey="closed" stroke="#10B981" strokeWidth={2} fill="url(#gClosed)" dot={false}/>
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Area type="monotone" dataKey="open" stroke={C.accent} strokeWidth={2} fill="url(#gOpen)" dot={false} />
+                  <Area type="monotone" dataKey="closed" stroke="#10B981" strokeWidth={2} fill="url(#gClosed)" dot={false} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -2233,12 +2275,12 @@ function DashboardView({ stats, tickets, weeklyFlow, departmentDist, error, onTi
             <div style={{ fontSize: 12, color: C.textMid, marginBottom: 18 }}>Bu haftaki talepler</div>
             {departmentDist && departmentDist.length > 0 ? (
               <ResponsiveContainer width="100%" height={200}>
-                <BarChart data={departmentDist} margin={{top:5,right:5,left:-20,bottom:0}}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false}/>
-                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false}/>
-                  <YAxis tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false}/>
-                  <Tooltip cursor={{ fill: C.accentLight }} contentStyle={{ border: `1px solid ${C.border}`, borderRadius: 10, fontSize: 13 }}/>
-                  <Bar dataKey="value" fill={C.accent} radius={[5,5,0,0]} maxBarSize={36}/>
+                <BarChart data={departmentDist} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: C.textLight }} axisLine={false} tickLine={false} />
+                  <Tooltip cursor={{ fill: C.accentLight }} contentStyle={{ border: `1px solid ${C.border}`, borderRadius: 10, fontSize: 13 }} />
+                  <Bar dataKey="value" fill={C.accent} radius={[5, 5, 0, 0]} maxBarSize={36} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
@@ -2268,7 +2310,7 @@ function DashboardView({ stats, tickets, weeklyFlow, departmentDist, error, onTi
             Tümünü Gör →
           </button>
         </div>
-        <TicketsTable tickets={tickets} onRowClick={onTicketClick} limit={10}/>
+        <TicketsTable tickets={tickets} onRowClick={onTicketClick} limit={10} />
       </div>
     </main>
   );
@@ -2288,7 +2330,7 @@ function TicketsView({ tickets, onTicketClick }) {
         <div style={{ padding: "14px 24px", borderBottom: `1px solid ${C.border}`, background: C.bg }}>
           <span style={{ fontSize: 12, color: C.textMid }}>Detay ve işlemler için bir talebe tıklayın.</span>
         </div>
-        <TicketsTable tickets={tickets} onRowClick={onTicketClick}/>
+        <TicketsTable tickets={tickets} onRowClick={onTicketClick} />
       </div>
     </main>
   );
@@ -2297,28 +2339,34 @@ function TicketsView({ tickets, onTicketClick }) {
 // ─── Root App ─────────────────────────────────────────────────────────────────
 export default function App() {
   const { user: authUser, logout } = useAuth();
-  const [currentView,       setCurrentView]       = useState("dashboard");
-  const [stats,             setStats]             = useState(null);
-  const [tickets,           setTickets]           = useState(null);
-  const [weeklyFlow,        setWeeklyFlow]        = useState(null);
-  const [departmentDist,    setDepartmentDist]    = useState(null);
-  const [users,             setUsers]             = useState(null);
-  const [departments,       setDepartments]       = useState([]);  // Single source of truth for departments
-  const [error,             setError]             = useState(false);
-  const [selectedTicket,    setSelectedTicket]    = useState(null);
+  const [currentView, setCurrentView] = useState("dashboard");
+  const [stats, setStats] = useState(null);
+  const [tickets, setTickets] = useState(null);
+  const [weeklyFlow, setWeeklyFlow] = useState(null);
+  const [departmentDist, setDepartmentDist] = useState(null);
+  const [users, setUsers] = useState(null);
+  const [departments, setDepartments] = useState([]);  // Single source of truth for departments
+  const [error, setError] = useState(false);
+  const [selectedTicket, setSelectedTicket] = useState(null);
   const [showAddStaffModal, setShowAddStaffModal] = useState(false);
 
-  const [editingUser,       setEditingUser]       = useState(null);
+  const [editingUser, setEditingUser] = useState(null);
   const [showEditStaffModal, setShowEditStaffModal] = useState(false);
   const [isSubmittingStaff, setIsSubmittingStaff] = useState(false);
   const [isSubmittingEditStaff, setIsSubmittingEditStaff] = useState(false);
-  const [isSubmittingDept,  setIsSubmittingDept]  = useState(false);
+  const [isSubmittingDept, setIsSubmittingDept] = useState(false);
 
-  const [wsStatus,        setWsStatus]        = useState("connecting");
-  const [wsAlertSignal,   setWsAlertSignal]   = useState(0);
+  const [wsStatus, setWsStatus] = useState("connecting");
+  const [wsAlertSignal, setWsAlertSignal] = useState(0);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showAdminUserProfileModal, setShowAdminUserProfileModal] = useState(false);
   const [selectedUserToView, setSelectedUserToView] = useState(null);
+  const [toast, setToast] = useState(null); // { type: "success"|"error", msg: string }
+
+  const showToast = useCallback((type, msg) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
 
   const handleViewProfile = useCallback((user) => {
     setSelectedUserToView(user);
@@ -2329,7 +2377,7 @@ export default function App() {
   const refreshDepartments = useCallback(() => {
     apiFetch("/departments")
       .then(depts => setDepartments(depts || []))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // ── WebSocket real-time push — auto-reconnect on disconnect ──
@@ -2342,7 +2390,7 @@ export default function App() {
       ws = new WebSocket(WS_URL);
       setWsStatus("connecting");
 
-      ws.onopen  = () => setWsStatus("open");
+      ws.onopen = () => setWsStatus("open");
       ws.onerror = () => ws.close();
       ws.onclose = () => {
         setWsStatus("closed");
@@ -2373,7 +2421,7 @@ export default function App() {
                 const updated = t?.find(item => item.id === prev.id);
                 return updated ? { ...prev, ...updated } : prev;
               });
-            }).catch(() => {});
+            }).catch(() => { });
           }
           if (msg.type === "ALERT_TRIGGERED" || msg.type === "STATS_CHANGED") {
             setWsAlertSignal(prev => prev + 1);
@@ -2391,22 +2439,22 @@ export default function App() {
 
   useEffect(() => {
     Promise.all([
-      apiFetch("/stats"), 
+      apiFetch("/stats"),
       apiFetch("/tickets"),
       apiFetch("/weekly-ticket-flow"),
       apiFetch("/department-distribution"),
       apiFetch("/departments")
     ])
-      .then(([s, t, w, d, depts]) => { 
-        setStats(s); 
-        setTickets(t); 
+      .then(([s, t, w, d, depts]) => {
+        setStats(s);
+        setTickets(t);
         setWeeklyFlow(w);
         setDepartmentDist(d);
         setDepartments(depts || []);
       })
-      .catch(() => { 
-        setError(true); 
-        setStats(null); 
+      .catch(() => {
+        setError(true);
+        setStats(null);
         setTickets(null);
         setWeeklyFlow(null);
         setDepartmentDist(null);
@@ -2425,7 +2473,7 @@ export default function App() {
       .catch(() => setUsers([]));
   }, [currentView]);
 
-  const handleRowClick   = useCallback((t) => setSelectedTicket(t), []);
+  const handleRowClick = useCallback((t) => setSelectedTicket(t), []);
   const handleCloseModal = useCallback(() => setSelectedTicket(null), []);
 
   // Make actual API call to close the ticket
@@ -2436,11 +2484,11 @@ export default function App() {
         // Update local state on success
         setTickets(prev => prev?.map(t => t.id === ticket.id ? { ...t, status: "closed" } : t));
         setSelectedTicket(prev => prev ? { ...prev, status: "closed" } : null);
-        
+
         // Optionally refetch stats to update the open/closed counts
         apiFetch("/stats")
           .then(s => setStats(s))
-          .catch(() => {});
+          .catch(() => { });
       })
       .catch((err) => {
         alert(`Talep kapatılırken hata oluştu: ${err.response?.data?.detail || err.message}`);
@@ -2458,7 +2506,7 @@ export default function App() {
         setIsSubmittingStaff(false);
 
         // Refetch users list
-        apiFetch("/users").then(u => setUsers(u)).catch(() => {});
+        apiFetch("/users").then(u => setUsers(u)).catch(() => { });
       })
       .catch((err) => {
         setIsSubmittingStaff(false);
@@ -2512,11 +2560,11 @@ export default function App() {
       const res = await fetch(`${API}/departments/${deptId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...getAuthHeaders() },
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           name: data.name,
           description: data.description ?? null,
           escalation_timeout: data.escalation_timeout,
-          staff_id: data.staff_id 
+          staff_id: data.staff_id
         }),
       });
 
@@ -2598,7 +2646,7 @@ export default function App() {
         setIsSubmittingEditStaff(false);
 
         // Refetch users and departments to keep dashboard strictly in sync
-        apiFetch("/users").then(u => setUsers(u)).catch(() => {});
+        apiFetch("/users").then(u => setUsers(u)).catch(() => { });
         refreshDepartments();
       })
       .catch((err) => {
@@ -2641,17 +2689,21 @@ export default function App() {
   const handleDemoteUser = useCallback((user) => {
     if (!window.confirm(`${user.display_name} öğrenci yapılacaktır. Emin misiniz?`)) return;
     axios
-      .put(`${API}/users/staff/${user.id}`, { role: "STUDENT" }, { headers: getAuthHeaders() })
+      .post(`${API}/users/staff/${user.id}/make-student`, {}, { headers: getAuthHeaders() })
       .then(() => {
-        // Optimistic update: change role in users state
-        setUsers(prev => prev ? prev.map(u => u.id === user.id ? { ...u, role: "student", departments: [] } : u) : prev);
-        // The demoted staff may have been assigned to a department — refresh departments
+        // Re-fetch from server so UI exactly mirrors DB state:
+        // - staff tab loses the user (their AdminUser row is now deleted)
+        // - students tab is NOT affected (User row still exists with role=student)
+        apiFetch("/users").then(u => setUsers(u)).catch(() => { });
+        // Show success toast
+        showToast("success", "Personel başarıyla öğrenciye dönüştürüldü ve yetkileri silindi.");
+        // Refresh department assignments too
         refreshDepartments();
       })
       .catch((err) => {
         alert(`Değişiklik yapılırken hata: ${err.response?.data?.detail || err.message}`);
       });
-  }, [refreshDepartments]);
+  }, [refreshDepartments, showToast]);
 
   // Handle promote (student to staff)
   const handlePromoteUser = useCallback((user) => {
@@ -2672,15 +2724,15 @@ export default function App() {
     const isAdmin = role === "admin";
     // Staff may NOT access kullaniciler or ayarlar — redirect to dashboard
     if (!isAdmin && ["kullaniciler", "ayarlar"].includes(currentView)) {
-      return <DashboardView stats={stats} tickets={tickets} weeklyFlow={weeklyFlow} departmentDist={departmentDist} error={error} onTicketClick={handleRowClick} onViewAll={() => setCurrentView("tickets")} user={authUser}/>;
+      return <DashboardView stats={stats} tickets={tickets} weeklyFlow={weeklyFlow} departmentDist={departmentDist} error={error} onTicketClick={handleRowClick} onViewAll={() => setCurrentView("tickets")} user={authUser} />;
     }
     switch (currentView) {
       case "dashboard":
-        return <DashboardView stats={stats} tickets={tickets} weeklyFlow={weeklyFlow} departmentDist={departmentDist} error={error} onTicketClick={handleRowClick} onViewAll={() => setCurrentView("tickets")} user={authUser}/>;
+        return <DashboardView stats={stats} tickets={tickets} weeklyFlow={weeklyFlow} departmentDist={departmentDist} error={error} onTicketClick={handleRowClick} onViewAll={() => setCurrentView("tickets")} user={authUser} />;
       case "tickets":
-        return <TicketsView tickets={tickets} onTicketClick={handleRowClick}/>;
+        return <TicketsView tickets={tickets} onTicketClick={handleRowClick} />;
       case "kullaniciler":
-        return <UsersView users={users} departments={departments} onAddStaffClick={() => { setEditingUser(null); setShowAddStaffModal(true); }} onEditStaffClick={handleEditStaff} onDelete={handleDeleteUser} onToggleBan={handleToggleBan} onDemote={handleDemoteUser} onPromote={handlePromoteUser} onViewProfile={handleViewProfile}/>;
+        return <UsersView users={users} departments={departments} onAddStaffClick={() => { setEditingUser(null); setShowAddStaffModal(true); }} onEditStaffClick={handleEditStaff} onDelete={handleDeleteUser} onToggleBan={handleToggleBan} onDemote={handleDemoteUser} onPromote={handlePromoteUser} onViewProfile={handleViewProfile} />;
       case "departmanlar":
         return <Departments
           departments={departments}
@@ -2716,14 +2768,14 @@ export default function App() {
       `}</style>
 
       {/* Modals */}
-      <TicketModal ticket={selectedTicket} onClose={handleCloseModal} onMarkClosed={handleMarkClosed}/>
-      <AddStaffModal isOpen={showAddStaffModal} onClose={() => { setShowAddStaffModal(false); setEditingUser(null); }} onSubmit={handleAddStaff} isLoading={isSubmittingStaff}/>
-      <EditStaffModal isOpen={showEditStaffModal} onClose={() => { setShowEditStaffModal(false); setEditingUser(null); }} onSubmit={handleSaveEditStaff} isLoading={isSubmittingEditStaff} user={editingUser} departments={departments}/>
+      <TicketModal ticket={selectedTicket} onClose={handleCloseModal} onMarkClosed={handleMarkClosed} />
+      <AddStaffModal isOpen={showAddStaffModal} onClose={() => { setShowAddStaffModal(false); setEditingUser(null); }} onSubmit={handleAddStaff} isLoading={isSubmittingStaff} />
+      <EditStaffModal isOpen={showEditStaffModal} onClose={() => { setShowEditStaffModal(false); setEditingUser(null); }} onSubmit={handleSaveEditStaff} isLoading={isSubmittingEditStaff} user={editingUser} departments={departments} />
       <ProfileModal isOpen={showProfileModal} onClose={() => setShowProfileModal(false)} />
-      <AdminUserProfileModal 
-        isOpen={showAdminUserProfileModal} 
-        onClose={() => { setShowAdminUserProfileModal(false); setSelectedUserToView(null); }} 
-        user={selectedUserToView} 
+      <AdminUserProfileModal
+        isOpen={showAdminUserProfileModal}
+        onClose={() => { setShowAdminUserProfileModal(false); setSelectedUserToView(null); }}
+        user={selectedUserToView}
         onUpdateUser={(updated) => {
           setUsers(prev => prev ? prev.map(u => u.id === updated.id ? { ...u, ...updated } : u) : prev);
           setSelectedUserToView(updated);
@@ -2732,12 +2784,35 @@ export default function App() {
 
 
       <div style={{ display: "flex", minHeight: "100vh" }}>
-        <Sidebar currentView={currentView} onNavigate={setCurrentView} user={authUser} onOpenProfile={() => setShowProfileModal(true)}/>
+        <Sidebar currentView={currentView} onNavigate={setCurrentView} user={authUser} onOpenProfile={() => setShowProfileModal(true)} />
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-          <Topbar onNavigate={setCurrentView} onSelectTicket={setSelectedTicket} wsStatus={wsStatus} wsAlertSignal={wsAlertSignal} onLogout={logout} user={authUser} onOpenProfile={() => setShowProfileModal(true)}/>
+          <Topbar onNavigate={setCurrentView} onSelectTicket={setSelectedTicket} wsStatus={wsStatus} wsAlertSignal={wsAlertSignal} onLogout={logout} user={authUser} onOpenProfile={() => setShowProfileModal(true)} />
           {renderView()}
         </div>
       </div>
+
+      {/* ── Toast Notification ── */}
+      {toast && (
+        <div style={{
+          position: "fixed", bottom: 28, right: 28,
+          background: toast.type === "success" ? "#ECFDF5" : "#FEF2F2",
+          color: toast.type === "success" ? "#065F46" : "#991B1B",
+          border: `1px solid ${toast.type === "success" ? "#6EE7B7" : "#FCA5A5"}`,
+          borderLeft: `4px solid ${toast.type === "success" ? "#10B981" : "#EF4444"}`,
+          padding: "13px 20px", borderRadius: 12,
+          fontSize: 13, fontWeight: 600,
+          boxShadow: "0 8px 30px rgba(0,0,0,0.10)",
+          display: "flex", alignItems: "center", gap: 10,
+          animation: "slideUp 0.25s ease",
+          zIndex: 9999, maxWidth: 360,
+        }}>
+          {toast.type === "success"
+            ? <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" /></svg>
+            : <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+          }
+          {toast.msg}
+        </div>
+      )}
     </>
   );
 }

@@ -50,6 +50,8 @@ class TicketRow(BaseModel):
     rating: Optional[int] = None
     rating_comment: Optional[str] = None
     closed_at: Optional[datetime] = None
+    assigned_staff_name: Optional[str] = None
+    escalation_level: int = 1
 
     class Config:
         from_attributes = True
@@ -104,6 +106,7 @@ class UserResponse(BaseModel):
     avatar_url: Optional[str] = None
     web_role: Optional[str] = None
     admin_id: Optional[int] = None
+    is_verified: Optional[bool] = None
 
     class Config:
         from_attributes = True
@@ -111,6 +114,10 @@ class UserResponse(BaseModel):
 
 class WebRoleUpdateRequest(BaseModel):
     role: str
+
+
+class UserEmailUpdateRequest(BaseModel):
+    email: str
 
 
 class StaffCreateRequest(BaseModel):
@@ -211,6 +218,7 @@ def _user_response(user: User, db: Session) -> UserResponse:
         avatar_url=admin.avatar_url if admin else None,
         web_role=admin.role if admin else None,
         admin_id=admin.id if admin else None,
+        is_verified=admin.is_verified if admin else None,
     )
 
 
@@ -388,6 +396,27 @@ def get_tickets(
             .all()
         )
 
+    from app.models.associations import user_department_link as udl
+
+    # Build a set of (user_id, department_id) pairs that represent direct
+    # department assignments. A ticket is a true escalation (level 2) only when
+    # the assigned staff member has NO direct link to the ticket's department —
+    # meaning they were pulled in as a fallback (Smart Admin Escalation or
+    # timeout worker), NOT because they own that department.
+    direct_links: set[tuple[int, int]] = {
+        (row.user_id, row.department_id)
+        for row in db.execute(udl.select()).fetchall()
+    }
+
+    def _escalation_level(ticket) -> int:
+        if not ticket.assigned_staff_id or not ticket.department_id:
+            return 1  # can't determine — treat as normal
+        # Level 1 = assignee is directly linked to this department
+        if (int(ticket.assigned_staff_id), int(ticket.department_id)) in direct_links:
+            return 1
+        # Level 2 = assignee has no link to this department → fallback routing
+        return 2
+
     return [
         TicketRow(
             id=ticket.id,
@@ -398,9 +427,16 @@ def get_tickets(
             rating=ticket.rating,
             rating_comment=ticket.rating_comment,
             closed_at=ticket.updated_at if ticket.status == TicketStatus.CLOSED else None,
+            assigned_staff_name=(
+                ticket.assigned_staff.display_name
+                if ticket.assigned_staff and ticket.assigned_staff.display_name
+                else None
+            ),
+            escalation_level=_escalation_level(ticket),
         )
         for ticket in rows
     ]
+
 
 
 # ---------------------------------------------------------------------------
@@ -413,9 +449,20 @@ def get_tickets(
     dependencies=[Depends(get_current_admin)],
 )
 def get_ticket_messages(ticket_id: int, db: Session = Depends(get_db)):
+    # Only return genuine conversational messages.
+    # ESCALATED_TO_STAFF and BOT_TO_N8N are internal routing artifacts — the
+    # student's first message text is already stored as STUDENT_TO_BOT, so
+    # including ESCALATED_TO_STAFF would duplicate it in the chat view.
+    _DISPLAY_DIRECTIONS = {
+        MessageDirection.STUDENT_TO_BOT,
+        MessageDirection.STAFF_TO_STUDENT,
+    }
     messages = (
         db.query(Message)
-        .filter(Message.ticket_id == ticket_id)
+        .filter(
+            Message.ticket_id == ticket_id,
+            Message.direction.in_(_DISPLAY_DIRECTIONS),
+        )
         .order_by(Message.created_at.asc())
         .all()
     )
@@ -440,7 +487,7 @@ def get_ticket_messages(ticket_id: int, db: Session = Depends(get_db)):
     response_model=TicketUpdateResponse,
     dependencies=[Depends(get_current_admin)],
 )
-def close_ticket(ticket_id: int, db: Session = Depends(get_db)):
+async def close_ticket(ticket_id: int, db: Session = Depends(get_db)):
     ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
 
     if not ticket:
@@ -449,31 +496,52 @@ def close_ticket(ticket_id: int, db: Session = Depends(get_db)):
             detail=f"Ticket with id {ticket_id} not found.",
         )
 
+    # Snapshot student chat_id before commit to avoid lazy-load issues post-flush
+    student_chat_id: int | None = (
+        int(ticket.student.telegram_chat_id)
+        if ticket.student and ticket.student.telegram_chat_id
+        else None
+    )
+    ticket_id_snapshot = ticket.id
+
     ticket.status = TicketStatus.CLOSED
     ticket.updated_at = datetime.utcnow()
     db.commit()
 
-    # Notify student and trigger rating prompt (CSAT)
-    if ticket.student and ticket.student.telegram_chat_id:
+    # Notify student and trigger CSAT rating prompt — mirrors the Telegram
+    # inline-button close handler exactly.
+    if student_chat_id:
+        import asyncio
+        from app.services import telegram_service
+
         try:
-            from app.services import telegram_service
-            import asyncio
-            asyncio.create_task(telegram_service.send_message(
-                chat_id=int(ticket.student.telegram_chat_id),
+            # Await directly so the message is guaranteed to be sent before
+            # we return. The old code used asyncio.create_task() from a sync
+            # (def) route which had no running event loop and silently failed.
+            await telegram_service.send_message(
+                chat_id=student_chat_id,
                 text=(
                     f"✅ <b>Talebiniz Kapatıldı</b>\n\n"
-                    f"Destek talebiniz (#{ticket.id}) yönetici tarafından çözüme kavuşturularak kapatılmıştır. "
-                    "Yardımcı olabildiğimiz için memnunuz! Başka bir sorunuz olursa her zaman yazabilirsiniz."
+                    f"Destek talebiniz (#{ticket_id_snapshot}) yönetici tarafından "
+                    "çözüme kavuşturularak kapatılmıştır. "
+                    "Yardımcı olabildiğimiz için memnunuz! "
+                    "Başka bir sorunuz olursa her zaman yazabilirsiniz."
                 ),
-            ))
-            # Trigger delayed rating
-            telegram_service.trigger_delayed_rating(ticket.id, int(ticket.student.telegram_chat_id))
+            )
         except Exception as exc:
-            import logging
-            logging.getLogger(__name__).warning("Öğrenciye web üzerinden kapanma bildirimi gönderilemedi: %s", exc)
+            log.warning("Kapanma bildirimi gönderilemedi (ticket=#%s): %s", ticket_id_snapshot, exc)
+
+        # Fire-and-forget: send the 5-star rating keyboard after a 10-second delay.
+        # This is safe to create_task from an async route.
+        try:
+            asyncio.create_task(
+                telegram_service.send_delayed_rating_prompt(ticket_id_snapshot, student_chat_id)
+            )
+        except Exception as exc:
+            log.warning("Rating görevi başlatılamadı (ticket=#%s): %s", ticket_id_snapshot, exc)
 
     return TicketUpdateResponse(
-        id=ticket.id,
+        id=ticket_id_snapshot,
         status=ticket.status.value,
         updated_at=ticket.updated_at,
     )
@@ -724,6 +792,49 @@ def update_staff(user_id: int, request: StaffUpdateRequest, db: Session = Depend
 
 
 # ---------------------------------------------------------------------------
+# POST /users/staff/{user_id}/make-student
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/users/staff/{user_id}/make-student",
+    dependencies=[Depends(_require_admin)],
+)
+def make_student(user_id: int, db: Session = Depends(get_db)):
+    """
+    Demote a staff member to student:
+    1. Sets User.role to student.
+    2. Clears all department assignments from user_department_link.
+    3. Permanently deletes the corresponding web admin dashboard account from admin_users.
+    """
+    from app.models.associations import user_department_link
+    user = db.query(User).filter(User.id == user_id).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User with id {user_id} not found.",
+        )
+
+    # IMPORTANT: resolve the AdminUser BEFORE changing the role.
+    # _resolve_admin_user() returns None when user.role != STAFF, so the
+    # lookup must happen while the user is still flagged as staff.
+    admin_user = _resolve_admin_user(user, db)
+
+    # 1. Update role to student
+    user.role = UserRole.STUDENT
+
+    # 2. Clear department assignments
+    db.execute(user_department_link.delete().where(user_department_link.c.user_id == user.id))
+
+    # 3. Permanently delete web admin account (if one exists)
+    if admin_user:
+        db.delete(admin_user)
+
+    db.commit()
+    return {"message": "Personel başarıyla öğrenciye dönüştürüldü ve yetkileri silindi."}
+
+
+# ---------------------------------------------------------------------------
 # PATCH /users/{user_id}/role
 # ---------------------------------------------------------------------------
 
@@ -772,6 +883,117 @@ def update_user_web_role(
     db.commit()
     db.refresh(bot_user)
     return _user_response(bot_user, db)
+
+
+# ---------------------------------------------------------------------------
+# PUT /admin/users/{user_id}/email
+# ---------------------------------------------------------------------------
+
+@router.put(
+    "/admin/users/{user_id}/email",
+    response_model=UserResponse,
+    dependencies=[Depends(get_current_admin)],
+)
+def update_user_email(
+    user_id: int,
+    payload: UserEmailUpdateRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Allow an Admin to edit a staff member's email address,
+    setting is_verified to False and sending a new verification email.
+    """
+    bot_user = db.query(User).filter(User.id == user_id).first()
+    if not bot_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+        
+    admin = _resolve_admin_user(bot_user, db)
+    if not admin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This user does not have a web admin dashboard account to change their email.",
+        )
+        
+    new_email = payload.email.strip().lower()
+    if not new_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="E-posta adresi boş olamaz.",
+        )
+        
+    if admin.email.lower() != new_email:
+        # Check if the new email is already in use by another AdminUser
+        exists = db.query(AdminUser).filter(
+            func.lower(AdminUser.email) == new_email,
+            AdminUser.id != admin.id
+        ).first()
+        if exists:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Bu e-posta adresi zaten başka bir kullanıcı tarafından kullanılıyor.",
+            )
+
+        admin.email = new_email
+        admin.is_verified = False
+        db.commit()
+
+    db.refresh(bot_user)
+    return _user_response(bot_user, db)
+
+
+# ---------------------------------------------------------------------------
+# POST /admin/users/{user_id}/resend-verification
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/admin/users/{user_id}/resend-verification",
+    dependencies=[Depends(get_current_admin)],
+)
+def resend_verification_email(
+    user_id: int,
+    db: Session = Depends(get_db),
+):
+    """Resend a verification email to a staff member's registered email address."""
+    from datetime import timedelta
+    from app.routers.auth import create_access_token
+    from app.services.email import send_verification_email
+
+    bot_user = db.query(User).filter(User.id == user_id).first()
+    if not bot_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+
+    admin = _resolve_admin_user(bot_user, db)
+    if not admin:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bu kullanıcının bir web paneli hesabı yok.",
+        )
+
+    if admin.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bu kullanıcının e-posta adresi zaten doğrulanmış.",
+        )
+
+    token = create_access_token(
+        data={"sub": str(admin.id), "email": admin.email, "type": "verification"},
+        expires_delta=timedelta(hours=24),
+    )
+    try:
+        send_verification_email(admin.email, token)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"E-posta gönderilirken hata oluştu: {e}",
+        )
+
+    return {"message": f"Doğrulama e-postası {admin.email} adresine gönderildi."}
 
 
 # ---------------------------------------------------------------------------

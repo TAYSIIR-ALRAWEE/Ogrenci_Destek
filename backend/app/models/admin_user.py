@@ -47,6 +47,9 @@ class AdminUser(Base):
     # Notifications toggle
     notifications_enabled = Column(Boolean, default=True, nullable=False)
 
+    # Email verification status
+    is_verified = Column(Boolean, default=False, nullable=False)
+
     # Staff department assignment (NULL for admin / all departments)
     department_id = Column(Integer, ForeignKey("departments.id", ondelete="SET NULL"), nullable=True)
 

@@ -1,20 +1,21 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
+import myLogo from './assets/hero.png';
 
 const C = {
-  accent:  "#5B6AF0",
+  accent: "#5B6AF0",
   accentH: "#4A58D4",
-  error:   "#EF4444",
-  border:  "#E5E7EB",
-  text:    "#111827",
+  error: "#EF4444",
+  border: "#E5E7EB",
+  text: "#111827",
   textMid: "#6B7280",
-  bg:      "#F3F4F6",
+  bg: "#F9FAFB", // خلفية رمادية فاتحة جداً
 };
 
 function Field({ label, id, type = "text", value, onChange, placeholder, error }) {
   return (
-    <div style={{ marginBottom: 18 }}>
-      <label htmlFor={id} style={{ display: "block", fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 6 }}>
+    <div style={{ marginBottom: 20 }}>
+      <label htmlFor={id} style={{ display: "block", fontSize: 13, fontWeight: 600, color: C.text, marginBottom: 8 }}>
         {label}
       </label>
       <input
@@ -26,32 +27,38 @@ function Field({ label, id, type = "text", value, onChange, placeholder, error }
         autoComplete={type === "password" ? "current-password" : "email"}
         style={{
           width: "100%",
-          padding: "10px 14px",
-          border: `1.5px solid ${error ? C.error : C.border}`,
-          borderRadius: 9,
+          padding: "12px 16px",
+          border: `1px solid ${error ? C.error : C.border}`,
+          borderRadius: 8,
           fontSize: 14,
           color: C.text,
-          background: "#fff",
+          background: "#FFFFFF",
           outline: "none",
-          transition: "border-color 0.15s",
+          transition: "border-color 0.15s, box-shadow 0.15s",
           fontFamily: "inherit",
           boxSizing: "border-box",
         }}
-        onFocus={e => (e.target.style.borderColor = error ? C.error : C.accent)}
-        onBlur={e => (e.target.style.borderColor = error ? C.error : C.border)}
+        onFocus={e => {
+          e.target.style.borderColor = error ? C.error : C.accent;
+          e.target.style.boxShadow = `0 0 0 3px ${error ? "rgba(91, 106, 240, 0.1)" : "rgba(91, 106, 240, 0.1)"}`;
+        }}
+        onBlur={e => {
+          e.target.style.borderColor = error ? C.error : C.border;
+          e.target.style.boxShadow = "none";
+        }}
       />
-      {error && <p style={{ fontSize: 12, color: C.error, marginTop: 5, margin: "5px 0 0" }}>{error}</p>}
+      {error && <p style={{ fontSize: 12, color: C.error, marginTop: 6 }}>{error}</p>}
     </div>
   );
 }
 
 export default function Login() {
   const { login } = useAuth();
-  const [email,    setEmail]    = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errors,   setErrors]   = useState({});
+  const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState("");
-  const [loading,  setLoading]  = useState(false);
+  const [loading, setLoading] = useState(false);
 
   function validate() {
     const e = {};
@@ -99,8 +106,7 @@ export default function Login() {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'DM Sans', sans-serif; }
-        @keyframes fadeSlideUp { from{opacity:0;transform:translateY(18px)} to{opacity:1;transform:translateY(0)} }
+        body { font-family: 'DM Sans', sans-serif; background-color: ${C.bg}; }
       `}</style>
 
       <div style={{
@@ -108,46 +114,51 @@ export default function Login() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        background: "linear-gradient(135deg, #667EEA 0%, #764BA2 100%)",
+        background: C.bg,
         padding: 20,
       }}>
-        {/* Glassmorphism card */}
+
+        {/* المربع الأبيض لتسجيل الدخول */}
         <div style={{
           width: "100%",
-          maxWidth: 420,
-          background: "rgba(255,255,255,0.97)",
-          borderRadius: 20,
-          padding: "44px 40px 36px",
-          boxShadow: "0 32px 80px rgba(0,0,0,0.22), 0 0 0 1px rgba(255,255,255,0.4)",
-          animation: "fadeSlideUp 0.3s ease",
+          maxWidth: 400,
+          background: "#FFFFFF",
+          borderRadius: 12,
+          padding: "40px",
+          border: `1px solid ${C.border}`,
+          boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03)",
         }}>
-          {/* Logo / Brand */}
+
+          {/* الشعار والنص في المنتصف */}
           <div style={{ textAlign: "center", marginBottom: 32 }}>
-            <div style={{
-              width: 52, height: 52, borderRadius: 14,
-              background: "linear-gradient(135deg, #5B6AF0, #764BA2)",
-              display: "inline-flex", alignItems: "center", justifyContent: "center",
-              fontSize: 24, marginBottom: 14,
-            }}>
-              🎓
-            </div>
+            <img
+              src={myLogo}
+              alt="Login Logo"
+              style={{ width: "80px", height: "80px", objectFit: "contain", marginBottom: "16px" }}
+            />
             <h1 style={{ fontSize: 22, fontWeight: 700, color: C.text, letterSpacing: "-0.02em" }}>
               Helpdesk Yönetim Paneli
             </h1>
-            <p style={{ fontSize: 13, color: C.textMid, marginTop: 6 }}>
+            <p style={{ fontSize: 14, color: C.textMid, marginTop: 6 }}>
               Hesabınıza giriş yapın
             </p>
           </div>
 
-          {/* API error banner */}
+          {/* رسائل الخطأ من الـ API */}
           {apiError && (
             <div style={{
-              background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 9,
-              padding: "10px 14px", marginBottom: 20,
-              fontSize: 13, color: C.error, fontWeight: 500,
-              display: "flex", alignItems: "center", gap: 8,
+              background: apiError.includes("doğrulayın") ? "#FFFBEB" : "#FEF2F2",
+              border: `1px solid ${apiError.includes("doğrulayın") ? "#FDE68A" : "#FECACA"}`,
+              borderRadius: 8,
+              padding: "12px 16px", marginBottom: 24,
+              fontSize: 13,
+              color: apiError.includes("doğrulayın") ? "#D97706" : C.error,
+              fontWeight: 500,
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
             }}>
-              ⚠️ {apiError}
+              {apiError.includes("doğrulayın") ? "✉️" : "⚠️"} {apiError}
             </div>
           )}
 
@@ -177,20 +188,19 @@ export default function Login() {
               style={{
                 width: "100%",
                 padding: "12px",
-                background: loading ? "#A5B4FC" : `linear-gradient(135deg, ${C.accent}, #764BA2)`,
+                background: loading ? "#A5B4FC" : C.accent,
                 color: "#fff",
                 border: "none",
-                borderRadius: 10,
-                fontSize: 15,
-                fontWeight: 700,
+                borderRadius: 8,
+                fontSize: 14,
+                fontWeight: 600,
                 cursor: loading ? "not-allowed" : "pointer",
-                transition: "all 0.2s",
+                transition: "background-color 0.2s",
                 fontFamily: "inherit",
-                marginTop: 4,
-                boxShadow: loading ? "none" : "0 4px 14px rgba(91,106,240,0.4)",
+                marginTop: 12,
               }}
-              onMouseEnter={e => { if (!loading) e.currentTarget.style.transform = "translateY(-1px)"; }}
-              onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; }}
+              onMouseEnter={e => { if (!loading) e.currentTarget.style.background = C.accentH; }}
+              onMouseLeave={e => { if (!loading) e.currentTarget.style.background = C.accent; }}
             >
               {loading ? "Giriş yapılıyor…" : "Giriş Yap"}
             </button>

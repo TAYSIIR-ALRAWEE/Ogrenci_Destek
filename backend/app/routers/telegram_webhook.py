@@ -3,6 +3,7 @@ routers/telegram_webhook.py — full lifecycle support (inline close button + ca
 """
 
 import logging
+import re
 from typing import Optional
 from datetime import datetime
 
@@ -26,6 +27,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/telegram", tags=["Telegram"])
 
 ADMIN_CHAT_ID = 275519782
+
+# ---------------------------------------------------------------------------
+# In-memory store: maps student_chat_id → message_id of the feedback prompt
+# (the "Puanın için teşekkür ederiz" message that carries the Skip button).
+# Keyed by chat_id so we can remove the keyboard when the student types a
+# comment. Data is intentionally ephemeral — the 5-minute comment window
+# makes loss on restart harmless.
+# ---------------------------------------------------------------------------
+_feedback_prompt_msg_ids: dict[int, int] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -71,15 +81,53 @@ class TelegramUpdate(BaseModel):
 class N8NCallbackPayload(BaseModel):
     student_chat_id: int
     ticket_id: Optional[int] = None
-    action: str
+    # Legacy structured fields (kept for backward compatibility)
+    action: Optional[str] = None
     answer_text: Optional[str] = None
     subject: Optional[str] = None
     department: Optional[str] = None
+    # New: raw LLM output string containing XML-tagged Chain-of-Thought response
+    raw_llm_output: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def parse_llm_response(raw_response: str) -> dict:
+    """Safely parse XML-tagged Chain-of-Thought output from the LLM.
+
+    Expected LLM format:
+        <action>escalate</action>
+        <department>IT</department>
+        <subject>Ağ bağlantı sorunu</subject>
+
+    Falls back to action="reject" when the response is malformed or the
+    action value is not one of the two recognised verbs.
+    """
+    def extract_tag(tag: str) -> str:
+        pattern = rf"<{tag}>\s*(.*?)\s*</{tag}>"
+        match = re.search(pattern, raw_response, re.DOTALL | re.IGNORECASE)
+        return match.group(1).strip() if match else ""
+
+    action = extract_tag("action")
+    department = extract_tag("department")
+    subject = extract_tag("subject")
+
+    if action not in ("escalate", "reject"):
+        action = "reject"
+        department = "Unknown"
+    if action == "escalate" and (not department or department == "Unknown"):
+        action = "reject"
+        department = "Unknown"
+
+    return {
+        "action": action,
+        "department": department,
+        "subject": subject or "Konu belirtilmedi",
+    }
+
 
 async def _notify_admin(error_context: str, target_chat_id: int, exc: Exception) -> None:
     alert_text = (
@@ -110,38 +158,64 @@ def _get_or_create_user(db: Session, chat_id: int, display_name: str = "") -> Us
 
 
 def _resolve_staff_chat_id(db: Session, department: Optional[str]):
-    if department:
-        dept = db.query(Department).filter(Department.name.ilike(department)).first()
-        if dept:
-            staff_user = (
-                db.query(User)
-                .join(user_department_link,
-                      (user_department_link.c.user_id == User.id) &
-                      (user_department_link.c.department_id == dept.id))
-                .filter(User.role == UserRole.STAFF,
-                        user_department_link.c.department_priority == 1)
-                .first()
-            )
-            if staff_user and staff_user.telegram_chat_id:
-                return int(staff_user.telegram_chat_id), dept.id
+    """Strict single-department staff lookup.
 
-    logger.warning("'%s' departmanında 1. sıradaki personel bulunamadı — IT personeline geri dönülüyor.", department)
-    it_dept = db.query(Department).filter(Department.name.ilike("IT")).first()
-    if it_dept:
-        fallback_staff = (
-            db.query(User)
-            .join(user_department_link,
-                  (user_department_link.c.user_id == User.id) &
-                  (user_department_link.c.department_id == it_dept.id))
-            .filter(User.role == UserRole.STAFF,
-                    user_department_link.c.department_priority == 1)
-            .first()
+    Returns (staff_chat_id, dept.id) for the HIGHEST-priority staff member
+    (lowest priority_order value, i.e. Sıra 1 before Sıra 2) in the
+    requested department, or (None, dept.id) when the department has no staff.
+
+    Column mapping in user_department_link:
+      - department_priority : legacy field, same value for all staff in a dept
+      - priority_order      : the actual Sıra number (1 = first, 2 = second …)
+
+    All fallback logic (→ Admin) is owned by _escalate_to_staff so that the
+    Smart Admin Escalation block triggers correctly.
+    """
+    if not department:
+        logger.warning("[ROUTING] _resolve_staff_chat_id called with no department name.")
+        return None, None
+
+    dept = db.query(Department).filter(Department.name.ilike(department)).first()
+    if not dept:
+        logger.warning("[ROUTING] Department '%s' not found in the database.", department)
+        return None, None
+
+    # Join User ↔ user_department_link for this specific department.
+    # Filter to staff who have their Telegram linked (telegram_chat_id is not NULL).
+    # Order by priority_order ASC so Sıra 1 always comes before Sıra 2.
+    # .first() deterministically returns the highest-priority available staff member.
+    staff_user = (
+        db.query(User)
+        .join(
+            user_department_link,
+            (user_department_link.c.user_id == User.id)
+            & (user_department_link.c.department_id == dept.id),
         )
-        if fallback_staff and fallback_staff.telegram_chat_id:
-            return int(fallback_staff.telegram_chat_id), it_dept.id
+        .filter(
+            User.role == UserRole.STAFF,
+            User.telegram_chat_id.isnot(None),
+        )
+        .order_by(user_department_link.c.priority_order.asc())
+        .first()
+    )
 
-    logger.error("Kritik Hata: Sistemde hiçbir IT personeli yok!")
-    return None, None
+    if staff_user:
+        logger.info(
+            "[ROUTING] '%s' departmanı için personel seçildi: id=%s ('%s').",
+            department, staff_user.id, staff_user.display_name,
+        )
+        return int(staff_user.telegram_chat_id), dept.id
+
+    # Department exists but has NO eligible staff → signal Smart Admin Escalation.
+    logger.warning(
+        "[ROUTING] '%s' departmanında (id=%s) Telegram bağlı personel bulunamadı "
+        "— Smart Admin Escalation için (None, dept.id) döndürülüyor.",
+        department, dept.id,
+    )
+    return None, dept.id
+
+
+
 
 
 def _build_close_button(ticket_id: int) -> dict:
@@ -266,6 +340,27 @@ async def telegram_webhook(update: TelegramUpdate, db: Session = Depends(get_db)
 
 @router.post("/n8n-callback", status_code=status.HTTP_200_OK)
 async def n8n_callback(payload: N8NCallbackPayload, db: Session = Depends(get_db)):
+    # ------------------------------------------------------------------
+    # If n8n sends the raw LLM output (XML Chain-of-Thought format),
+    # parse it here and synthesise the structured action fields.
+    # ------------------------------------------------------------------
+    if payload.raw_llm_output:
+        logger.info("[N8N-CALLBACK] raw_llm_output received, parsing XML tags...")
+        parsed = parse_llm_response(payload.raw_llm_output)
+        logger.info("[N8N-CALLBACK] Parsed result: %s", parsed)
+        # Overlay the parsed values onto the payload fields so the rest of
+        # the handler is unchanged.
+        payload.action = parsed["action"]
+        payload.department = parsed["department"]
+        if not payload.subject:
+            payload.subject = parsed["subject"]
+
+    # ------------------------------------------------------------------
+    # Dispatch based on resolved action.
+    # ------------------------------------------------------------------
+    if not payload.action:
+        raise HTTPException(status_code=400, detail="'action' alanı veya 'raw_llm_output' gereklidir")
+
     if payload.action == "reject" or payload.department == "Unknown":
         await telegram_service.send_message(
             chat_id=payload.student_chat_id,
@@ -345,15 +440,82 @@ async def _handle_rate_callback(db: Session, callback_query: TelegramCallbackQue
     # Acknowledge
     await telegram_service.answer_callback_query(cq_id, text=f"Aldığımız puan: {stars} ⭐️")
 
-    # Reply to student
-    await telegram_service.send_message(
+    # Thank-you message with a Skip button so the user is never trapped
+    # in a "waiting for comment" state they cannot escape.
+    skip_keyboard = {
+        "inline_keyboard": [[
+            {"text": "⏭ Yorum Eklemeden Geç", "callback_data": "skip_feedback_comment"}
+        ]]
+    }
+    prompt_result = await telegram_service.send_message(
         chat_id=student_tg.id,
-        text="Puanınız için teşekkür ederiz! Dilerseniz eklemek istediğiniz yorumu mesaj olarak gönderebilirsiniz (İsteğe bağlı)."
+        text="Puanınız için teşekkür ederiz! Dilerseniz eklemek istediğiniz yorumu mesaj olarak gönderebilirsiniz (İsteğe bağlı).",
+        reply_markup=skip_keyboard,
     )
+    # Persist the message_id so Step 0 can remove the keyboard if the
+    # student replies with a text comment instead of clicking Skip.
+    if prompt_result and isinstance(prompt_result, dict):
+        _feedback_prompt_msg_ids[student_tg.id] = prompt_result.get("message_id")
 
     # Broadcast updates to Admin panel
     await manager.broadcast({"type": "TICKET_UPDATED"})
     await manager.broadcast({"type": "STATS_CHANGED"})
+
+
+async def _handle_skip_feedback_comment(
+    db: Session, callback_query: TelegramCallbackQuery
+) -> None:
+    """
+    Handles the 'Yorum Eklemeden Geç' inline button.
+    Seals the comment window by writing an empty-string sentinel to
+    rating_comment so Step 0 no longer intercepts the student's next message.
+    """
+    cq_id = callback_query.id
+    student_tg = callback_query.from_
+    if not student_tg:
+        await telegram_service.answer_callback_query(cq_id, text="Kullanıcı bulunamadı.")
+        return
+
+    # Find the most recent rated-but-uncommented ticket for this student.
+    # Use the same 5-minute window used by the comment catcher in Step 0.
+    from datetime import timedelta
+    student = db.query(User).filter(User.telegram_chat_id == student_tg.id).first()
+    if student:
+        pending = (
+            db.query(Ticket)
+            .filter(
+                Ticket.student_id == student.id,
+                Ticket.status == TicketStatus.CLOSED,
+                Ticket.rating.isnot(None),
+                Ticket.rating_comment.is_(None),
+            )
+            .order_by(Ticket.updated_at.desc())
+            .first()
+        )
+        if pending and datetime.utcnow() - pending.updated_at < timedelta(minutes=5):
+            # Empty-string sentinel closes the comment window
+            pending.rating_comment = ""
+            pending.updated_at = datetime.utcnow()
+            db.commit()
+
+    # Acknowledge button press and remove keyboard
+    await telegram_service.answer_callback_query(cq_id, text="Geri bildiriminiz tamamlandı.")
+    try:
+        await telegram_service.edit_message_reply_markup(
+            chat_id=student_tg.id,
+            message_id=callback_query.message.message_id,
+            reply_markup=None,
+        )
+    except Exception as exc:
+        logger.warning("skip_feedback_comment: buton kaldırılamadı: %s", exc)
+
+    await telegram_service.send_message(
+        chat_id=student_tg.id,
+        text=(
+            "✅ Geri bildiriminiz tamamlandı. "
+            "Yeni bir sorununuz olduğunda bana yazabilirsiniz."
+        ),
+    )
 
 
 async def _handle_callback_query(db: Session, callback_query: TelegramCallbackQuery) -> None:
@@ -362,12 +524,17 @@ async def _handle_callback_query(db: Session, callback_query: TelegramCallbackQu
     Supported callback_data:
       - "close_ticket:{ticket_id}"
       - "rate_ticket:{ticket_id}:{stars}"
+      - "skip_feedback_comment"
     """
     cq_id = callback_query.id
     data = callback_query.data or ""
 
     if data.startswith("rate_ticket:"):
         await _handle_rate_callback(db=db, callback_query=callback_query)
+        return
+
+    if data == "skip_feedback_comment":
+        await _handle_skip_feedback_comment(db=db, callback_query=callback_query)
         return
 
     if not data.startswith("close_ticket:"):
@@ -486,11 +653,36 @@ async def _handle_student_message(db: Session, student: User, text: str) -> None
             # Allow comment if closed/rated within the last 5 minutes
             if datetime.utcnow() - recently_closed_ticket.updated_at < timedelta(minutes=5):
                 recently_closed_ticket.rating_comment = text
+                # Touch updated_at so the 5-minute window is now closed —
+                # any subsequent message is treated as a new ticket query.
                 recently_closed_ticket.updated_at = datetime.utcnow()
                 db.commit()
+
+                # Remove the Skip-button keyboard from the feedback prompt
+                # message so it doesn't linger after the student typed a comment.
+                student_chat_id_int = int(student.telegram_chat_id)
+                prompt_msg_id = _feedback_prompt_msg_ids.pop(student_chat_id_int, None)
+                if prompt_msg_id:
+                    try:
+                        await telegram_service.edit_message_reply_markup(
+                            chat_id=student_chat_id_int,
+                            message_id=prompt_msg_id,
+                            reply_markup=None,
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Geri bildirim prompt klavyesi kaldırılamadı "
+                            "(chat_id=%s msg_id=%s): %s",
+                            student_chat_id_int, prompt_msg_id, exc,
+                        )
+
                 await telegram_service.send_message(
-                    chat_id=int(student.telegram_chat_id),
-                    text="💬 Geri bildiriminiz başarıyla kaydedildi. Teşekkür ederiz!",
+                    chat_id=student_chat_id_int,
+                    text=(
+                        "💬 Yorumunuz başarıyla kaydedildi. Teşekkür ederiz!\n\n"
+                        "✅ Geri bildiriminiz tamamlandı. "
+                        "Yeni bir sorununuz olduğunda bana yazabilirsiniz."
+                    ),
                 )
                 await manager.broadcast({"type": "TICKET_UPDATED"})
                 await manager.broadcast({"type": "STATS_CHANGED"})
@@ -633,7 +825,8 @@ async def _handle_student_message(db: Session, student: User, text: str) -> None
         # Legacy flat list for n8n nodes that expect a comma-separated string
         "available_departments": available_department_names,
         # Rich structured context with descriptions for LLM prompt injection
-        "department_context": available_departments,
+        # (renamed to available_departments_with_descriptions for clarity in n8n)
+        "available_departments_with_descriptions": available_departments,
     }
 
     try:
@@ -644,10 +837,13 @@ async def _handle_student_message(db: Session, student: User, text: str) -> None
     except httpx.RequestError as exc:
         print(f"[N8N] ERROR: Cannot reach n8n — {exc}")
         logger.error("[N8N] Cannot reach n8n: %s", exc)
-        await telegram_service.send_message(
-            student.telegram_chat_id,
-            "⚠️ Sistemimiz geçici olarak hizmet dışıdır. Lütfen bir süre sonra tekrar deneyin."
-        )
+        try:
+            await telegram_service.send_message(
+                student.telegram_chat_id,
+                "⚠️ Sistemimiz geçici olarak hizmet dışıdır. Lütfen bir süre sonra tekrar deneyin."
+            )
+        except Exception as tg_exc:
+            logger.error("Kullanıcıya sistem dışı bildirimi gönderilemedi: %s", tg_exc)
 
 
 
@@ -663,15 +859,59 @@ async def _escalate_to_staff(db: Session, payload: N8NCallbackPayload) -> None:
     staff_chat_id, resolved_dept_id = _resolve_staff_chat_id(db, payload.department)
     staff = db.query(User).filter(User.telegram_chat_id == staff_chat_id).first() if staff_chat_id else None
 
+    # ------------------------------------------------------------------
+    # Smart Admin Escalation: if no staff is available for the matched
+    # department (including the IT fallback), route to the first Admin
+    # user rather than dropping the ticket silently.
+    # ------------------------------------------------------------------
+    admin_escalation = False
     if not staff:
-        logger.error("chat_id=%s için personel kaydı bulunamadı", staff_chat_id)
-        await telegram_service.send_message(
-            payload.student_chat_id,
-            "⚠️ Şu anda müsait destek temsilcisi bulunmamaktadır. Lütfen daha sonra tekrar deneyiniz."
+        logger.warning(
+            "[ROUTING] '%s' departmanı için personel bulunamadı — "
+            "Smart Admin Escalation devreye giriyor.",
+            payload.department,
         )
-        return
+        # AdminUser table is the source of truth for web-dashboard admins.
+        # Find the first AdminUser that has a telegram_id linked, then load
+        # the corresponding bot User row so we can forward the ticket.
+        from app.models.admin_user import AdminUser
+        admin_account = (
+            db.query(AdminUser)
+            .filter(
+                AdminUser.telegram_id.isnot(None),
+                AdminUser.role == "admin",
+            )
+            .order_by(AdminUser.id)
+            .first()
+        )
+        admin_user = None
+        if admin_account and admin_account.telegram_id:
+            try:
+                tg_int = int(admin_account.telegram_id)
+                admin_user = db.query(User).filter(
+                    User.telegram_chat_id == tg_int
+                ).first()
+            except (ValueError, TypeError):
+                pass
+
+        if not admin_user:
+            logger.error(
+                "[ROUTING] Kritik Hata: Bağlanmış Telegram hesabı olan hiçbir Admin bulunamadı!"
+            )
+            await telegram_service.send_message(
+                payload.student_chat_id,
+                "⚠️ Şu anda müsait destek temsilcisi bulunmamaktadır. Lütfen daha sonra tekrar deneyiniz.",
+            )
+            return
+        staff = admin_user
+        admin_escalation = True
+        logger.info(
+            "[ROUTING] Admin kullanıcısı (id=%s, chat_id=%s) fallback olarak seçildi.",
+            admin_user.id, admin_user.telegram_chat_id,
+        )
 
     # Explicitly query the database for that department and assign its ID
+    # (ticket is always stored under the ORIGINAL department for dashboard consistency)
     resolved_dept = None
     if payload.department:
         resolved_dept = db.query(Department).filter(Department.name.ilike(payload.department.strip())).first()
@@ -708,30 +948,47 @@ async def _escalate_to_staff(db: Session, payload: N8NCallbackPayload) -> None:
         db.refresh(latest_msg)
     student_text = latest_msg.text if latest_msg else "(metin bulunamadı)"
 
-    # --- CRITICAL: Confirm to the student immediately after ticket is created in DB.
-    # This fires regardless of whether the staff forward succeeds or fails.
+    # --- Notify the student ---
     dept_name = payload.department or "IT"
-    await telegram_service.send_message(
-        payload.student_chat_id,
-        f"🙋 Sorunuz <b>{dept_name}</b> destek ekibimize iletilmiştir. "
-        "Kısa süre içinde buradan bir yanıt alacaksınız."
-    )
+    if admin_escalation:
+        # Transparent message: let the student know they've been escalated to an admin
+        await telegram_service.send_message(
+            payload.student_chat_id,
+            f"Şu anda <b>{dept_name}</b> departmanında müsait personel bulunmamaktadır. "
+            "Talebiniz sistem yöneticisine (Admin) aktarılmıştır. "
+            "En kısa sürede size dönüş yapılacaktır.",
+        )
+    else:
+        await telegram_service.send_message(
+            payload.student_chat_id,
+            f"🙋 Sorunuz <b>{dept_name}</b> destek ekibimize iletilmiştir. "
+            "Kısa süre içinde buradan bir yanıt alacaksınız.",
+        )
 
-    # Build the inline close-ticket keyboard
+    # --- Forward to staff / admin ---
     close_keyboard = _build_close_button(ticket.id)
+
+    # When escalating to admin, prepend a clear system warning to the message
+    forward_text = student_text
+    if admin_escalation:
+        forward_text = (
+            f"⚠️ [SİSTEM UYARISI] '<b>{dept_name}</b>' departmanında personel "
+            f"bulunmadığı için bu talep otomatik olarak size (Admin) yönlendirildi.\n\n"
+            + student_text
+        )
 
     try:
         tg_message_id = await telegram_service.forward_to_staff(
             staff_chat_id=staff.telegram_chat_id,
-            student_text=student_text,
+            student_text=forward_text,
             ticket_id=ticket.id,
             reply_markup=close_keyboard,
         )
     except Exception as exc:
-        logger.error("Talep id=%s personele iletilemedi: %s", ticket.id, exc)
+        logger.error("Talep id=%s personele/admin'e iletilemedi: %s", ticket.id, exc)
         await _notify_admin(
             error_context=f"_escalate_to_staff → forward_to_staff (ticket_id={ticket.id})",
-            target_chat_id=staff.telegram_chat_id,
+            target_chat_id=int(staff.telegram_chat_id),
             exc=exc,
         )
         # Student already notified above — just log and return
@@ -773,7 +1030,13 @@ async def _escalate_to_staff(db: Session, payload: N8NCallbackPayload) -> None:
     await manager.broadcast({"type": "ALERT_TRIGGERED"})
     await manager.broadcast({"type": "TICKET_UPDATED"})
 
-    logger.info("Talep id=%s, %s personeline yönlendirildi (tg_msg_id=%s)", ticket.id, payload.department, tg_message_id)
+    if admin_escalation:
+        logger.info(
+            "[ROUTING] Talep id=%s, '%s' için personel bulunamadığından Admin'e yönlendirildi (tg_msg_id=%s).",
+            ticket.id, dept_name, tg_message_id,
+        )
+    else:
+        logger.info("Talep id=%s, %s personeline yönlendirildi (tg_msg_id=%s)", ticket.id, payload.department, tg_message_id)
 
 
 async def _handle_staff_reply(

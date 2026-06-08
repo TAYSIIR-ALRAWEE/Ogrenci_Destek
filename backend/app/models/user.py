@@ -57,3 +57,4 @@ class User(Base):
 
     def __repr__(self) -> str:
         return f"<User id={self.id} role={self.role} tg={self.telegram_chat_id}>"
+

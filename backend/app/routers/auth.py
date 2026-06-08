@@ -116,11 +116,67 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
         name=body.name,
         email=body.email,
         hashed_password=hash_password(body.password),
+        is_verified=False
     )
     db.add(admin)
     db.commit()
     db.refresh(admin)
-    return {"message": "Hesap başarıyla oluşturuldu.", "id": admin.id}
+
+    # Generate secure 24-hour verification token
+    from datetime import timedelta
+    from app.services.email import send_verification_email
+    token = create_access_token(
+        data={"sub": str(admin.id), "email": admin.email, "type": "verification"},
+        expires_delta=timedelta(hours=24)
+    )
+    send_verification_email(admin.email, token)
+
+    return {
+        "message": "Hesap başarıyla oluşturuldu. Lütfen giriş yapmadan önce e-posta adresinizi doğrulayın.",
+        "id": admin.id
+    }
+
+
+# ---------------------------------------------------------------------------
+# GET /verify-email
+# ---------------------------------------------------------------------------
+
+@router.get("/verify-email")
+def verify_email(token: str, db: Session = Depends(get_db)):
+    """Decode verification token and verify the admin user account."""
+    import jwt
+    try:
+        payload = decode_access_token(token)
+        if payload.get("type") != "verification":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Geçersiz doğrulama jetonu.",
+            )
+        user_id = payload.get("sub")
+        if not user_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Geçersiz doğrulama jetonu.",
+            )
+        
+        admin = db.query(AdminUser).filter(AdminUser.id == int(user_id)).first()
+        if not admin:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Kullanıcı bulunamadı.",
+            )
+            
+        if admin.is_verified:
+            return {"message": "E-posta adresi zaten doğrulanmış."}
+            
+        admin.is_verified = True
+        db.commit()
+        return {"message": "E-posta adresiniz başarıyla doğrulandı. Artık giriş yapabilirsiniz!"}
+    except jwt.PyJWTError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Doğrulama jetonunun süresi dolmuş veya geçersiz.",
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +193,13 @@ def login(body: LoginRequest, db: Session = Depends(get_db)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Yanlış e-posta veya şifre.",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Block unverified logins
+    if not admin.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Lütfen giriş yapmadan önce e-posta adresinizi doğrulayın",
         )
 
     # Set last_login timestamp

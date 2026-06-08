@@ -3,6 +3,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.database import Base, engine, SessionLocal
+from app.core.config import settings as app_settings
 # Import all models to ensure they're registered with SQLAlchemy
 from app.models import user, ticket, message, department, admin_alert
 from app.models.setting import SystemSetting
@@ -74,7 +75,8 @@ def _seed_default_admin():
                 name="Süper Yönetici",
                 email="admin@helpdesk.com",
                 hashed_password=hash_password("admin123"),
-                role="admin"
+                role="admin",
+                is_verified=True
             )
             db.add(admin)
             db.commit()
@@ -88,9 +90,20 @@ app = FastAPI(
     version="2.0.0",
 )
 
+# Build allowed origins from FRONTEND_URL in .env plus common localhost/IP entries.
+# Strips trailing slashes so matching works regardless of .env formatting.
+_frontend_origin = app_settings.FRONTEND_URL.rstrip("/")
+_allowed_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    _frontend_origin,
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
